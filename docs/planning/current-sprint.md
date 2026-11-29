@@ -57,7 +57,7 @@ near the measured committed-scope rate, not the mean.
 | Step | What | Owner | DoD | Status | Notes |
 |------|------|-------|-----|--------|-------|
 | D1 | D4 read of the §1–§6 queue (37 statements) | user | 1 | 🔄 IN PROGRESS | Sheet: `references/neukirch-ch1/d4_queue_s01-s06.md` (untracked), ordered Group 3, 2, 1. The classifier never recognises a special case (Group 2: 0 N0), and 13 of its 22 N1 labels are wrong |
-| D2 | §7 drafts elaborate and get a density, on the server | user runs | 1 | 🔲 PENDING | 10 statements, `data/ant_arcs/neukirch_ch1/s07_dirichlet_unit_theorem.json`. The local pinned library is gone, and the user chose not to rebuild it, so this runs on the box |
+| D2 | §7 drafts elaborate and get a density, on the server | user runs | 1 | ✅ READ | Job 1084, 2026-11-29, pin `68345cb6`. 10 of 10 elaborate; N0 0, N1 4, INCONCLUSIVE 6; **decisive N1 0**, so all 10 go to D4 (sheet `references/neukirch-ch1/d4_queue_s07.md`, untracked). The hand sort puts 2 in Group 3 (7.3b, 7.5a); all 4 N1 labels are Group 1–2. Read in the q5 write-up |
 | D3 | Restate or keep DoD 2's control bar | user | 2 | 🔲 PENDING | The control reads N0 10/52, INCONCLUSIVE 38, decisive N1 0. Either the bar becomes "decisive N1 = 0", or `26Q4-HARN-15` changes what the control can read |
 | D4 | Write the slice decision | Claude drafts, user decides | 1 | 🔲 PENDING | Names the arc and its statements, or records "~zero, go to Phase E". The calendar for Sprints 6–8 follows from it |
 
@@ -104,7 +104,7 @@ in the foundation as a step, rather than close its statement or be lost.
 | q2 | Batch q2: r7b, arms2, thr2, hang, at pin `05aebc22` on `batch/q2-pins` | 4 | ✅ READ | 2026-11-16, write-up #103. Promotion dropped artifact imports (13 of 15 verified rolled back), fixed by `26Q4-HARN-29` |
 | R7 | Three groups on three tags (`stacks-kernel-track-b`), as q2's r7b | 4 | ✅ PASS | r7b's check passes: the chair listed three different tags and the groups worked them. q4's four runs pass it too |
 | arms2 | Phase C arms rehearsal: C9, I9 ×9, S1, R9 with per-run seeds | 4 | ✅ READ | The runs are distinct (`26Q4-HARN-22` works) and only one `Category` class is left (`-23` works). The arms sit at the floor: C9 1, R9 1, the rest 0 |
-| D2 | §7 density run | 1 | 🔲 PENDING | See the decision table. Runs as round n1d in batch q5 |
+| D2 | §7 density run | 1 | ✅ READ | Missed batch q5; ran alone as job 1084 on 2026-11-29. See the decision table |
 | q3 | Batch q3: 7 runs in lanes, at pin `38da6dde` | — | ✅ READ | 2026-11-17, write-up #108. Track B kept 0 of 25 (promotion dropped the preamble), fixed by `26Q4-HARN-31` |
 | q5 | Batch q5: §7 density (D2); track B in five arms, 48 runs three to a GPU (carried and reset at 16 seeds, 6 agents at 8, thinking 2K and 4K at 4 each); thr4 (MTP), at pin `68345cb6` | 1, — | 🔲 READY | Verdicts fixed before the run: ratchet (carried vs reset), population (6 vs 3 agents), and batch q4's kept/built-on read for the carried runs |
 | q4 | Batch q4: the keep test, 4 × track B, 10 generations, at pin `a0c98b77` | — | ✅ READ | 2026-11-18, write-up #113. The foundation keeps work (checks pass; 27/27 q3 artifacts build on real Mathlib). The pre-committed read is KEPT AND BUILT ON, on one artifact that D4 gave partial credit. That led to `26Q4-HARN-32`/`-33` |
