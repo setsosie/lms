@@ -79,6 +79,7 @@ class TestWrapShape:
         assert body == ["def x : Nat := 1", "def y : Nat := 2"]
 
 
+@pytest.mark.lean
 @pytest.mark.skipif(_LEAN_MISSING, reason="LEAN 4 not installed")
 class TestVerifyInStorageNamespace:
     """AC-1 / AC-3 / AC-6 against the real compiler (core-only, no Mathlib)."""

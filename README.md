@@ -49,8 +49,9 @@ structure over individual capability — with Lean as the cultural ratchet:
 
 ## Status
 
-Calibration program, 2026-07-24 → 2026-09-30
-(`docs/planning/calibration-program.md`). The Lean oracle is live on a 4×H100
+Calibration program (`docs/planning/calibration-program.md`), started
+2026-07-24. It was planned to end 2026-09-30 and ran on into Q4;
+`docs/planning/current-sprint.md` says where it stands. The Lean oracle is live on a 4×H100
 cluster; CVFN is 0 to date — every verified artifact so far re-derives material
 Mathlib already has. Sprint records live in `docs/planning/`.
 

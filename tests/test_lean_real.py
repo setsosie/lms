@@ -14,7 +14,10 @@ from tests._lean_env import LEAN_MISSING, LEAN_MISSING_REASON
 
 
 # Skip all tests if LEAN is not installed
-pytestmark = pytest.mark.skipif(LEAN_MISSING, reason=LEAN_MISSING_REASON)
+pytestmark = [
+    pytest.mark.lean,
+    pytest.mark.skipif(LEAN_MISSING, reason=LEAN_MISSING_REASON),
+]
 
 
 class TestRealLeanVerifier:

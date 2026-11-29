@@ -71,7 +71,7 @@ class SilentProvider(BaseLLMProvider):
         self,
         messages: list[Message],
         system_prompt: str | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> GenerationResponse:
         return GenerationResponse(
             content="No artifacts proposed.",

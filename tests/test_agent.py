@@ -24,7 +24,7 @@ class MockProvider(BaseLLMProvider):
         self,
         messages: list[Message],
         system_prompt: str | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> GenerationResponse:
         self.last_messages = messages
         if self.responses:

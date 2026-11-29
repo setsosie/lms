@@ -155,8 +155,13 @@ echo "== 3. the pack job: one server, three runs at once, each in its slot, as l
 box run
 go
 rc_is 0
-fb_run_job 701
+t0=$SECONDS
+STOP_GRACE=20 fb_run_job 701
 job_rc_is 701 0
+# The fake server exits at once on TERM. It is the pack's own child, so a stop that also waited on
+# it as an unreaped zombie would take all of STOP_GRACE.
+((SECONDS - t0 < 10)) && ok "the pack stopped its server without waiting out STOP_GRACE" ||
+    bad "the pack job took $((SECONDS - t0))s with STOP_GRACE=20; its stop waited on a server that had exited"
 count_is "$D/vllm.calls" "start serve" 1
 has "$D/vllm.calls" "start serve Qwen/Qwen3.6-27B-FP8 --port 8051 --tensor-parallel-size 1 --max-model-len 1000 --served-model-name lms-generalist --gdn-prefill-backend triton --x --y"
 has "$J" "=== pack lms-pk-one: job 701, pin ${PIN:0:8}, 3 run(s): pk_a pk_b pk_c"

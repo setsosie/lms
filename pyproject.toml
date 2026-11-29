@@ -14,9 +14,22 @@ dependencies = [
 [project.scripts]
 lms = "lms.run:main"
 
+# Without a build backend uv treats the project as virtual: it installs the
+# dependencies but not the package, so the `lms` entry point above never
+# exists and only `python -m lms.run` works.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["lms"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "lean: needs a usable Lean toolchain; CI's lean-tests job runs exactly these (`-m lean`)",
+]
 
 [dependency-groups]
 # `uv sync` installs dependency-groups.dev but NOT project.optional-dependencies.
