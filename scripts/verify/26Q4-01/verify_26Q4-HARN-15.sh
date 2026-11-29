@@ -8,7 +8,7 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 set -e
 
-grep -q "parse_declaration(strip_comments(lean_code))" lms/novelty/mathlib_search.py
+grep -A3 "def from_lean" lms/novelty/mathlib_search.py | grep -q "parse_declaration(strip_comments(lean_code))"
 grep -q "a semantic, name or" docs/runbooks/2026-10-08-box-restore.md
 grep -q "A semantic, name" data/novelty_control/README.md
 uv run pytest tests/test_novelty.py -q
