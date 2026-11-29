@@ -16,8 +16,8 @@ search result can't label novel work a re-derivation: a name says nothing about 
 statement under it. Only an `exact?` close reads N0, and it tests only a file's first
 declaration, so a close on a file with several reads INCONCLUSIVE, and most of these
 files have several. All 10 N0s at batch q1's run (2026-11-10) came from name search,
-and 9 of those 10 files have several declarations. A control N0 of 0 is therefore
-not a failure; the decisive N1 count is the check.
+and 9 of those 10 files have several declarations, so this rule predicts a control N0
+at or near 0. What the control must show is set in the sprint plan, not here.
 
 What it cannot show: that the arc densities are right. Its statements are whole
 files, with imports, comments and every later declaration, and the arcs' are one

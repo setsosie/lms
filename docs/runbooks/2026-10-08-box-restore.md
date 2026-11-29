@@ -262,17 +262,18 @@ cd ~/code/lms && uv run python -c "import json,glob; [print(s['id'], s['stage_er
    either a classifier defect or a genuinely new result in a run designed to
    have none. If more than a couple appear, **the arc densities are void**;
    stop and paste. Expect a large INCONCLUSIVE share: a semantic, name or
-   Loogle match reads INCONCLUSIVE and never N0, so N0 stays well short of the 52. 11 of the 52
-   have no parseable name and 31 are not theorems, so for many of them only
-   semantic search can run. That is the instrument declining to guess, not
+   Loogle match reads INCONCLUSIVE and never N0, so N0 stays well short of the
+   52. 11 of the 52 have no parseable name and 31 are not theorems, so for many
+   of them only semantic search can run. That is the instrument declining to guess, not
    failing. The N0 count is the control's *recall*; record it. Expect it at or
    near 0. Only an `exact?` close can read N0, and `exact?` tests only a file's
    first declaration, so a close on a file with several reads INCONCLUSIVE; all
    9 closes in that forecast were on such files. All 10 N0s at batch q1's run
    (round n1c, 2026-11-10) came from name search, which now reads INCONCLUSIVE
    with the hit as `evidence`, and 9 of those 10 files have several
-   declarations. N0 0 is the rule working, since a name says nothing about the
-   statement under it. The control's check is the decisive N1 count above.
+   declarations. An N0 near 0 is what this rule predicts, since a name says
+   nothing about the statement under it. What the control must show is set in
+   the sprint plan, not here.
 
    **A low control N1 does not validate the arcs.** Control statements are
    whole files and arc statements are one declaration, and a hit's tokens are
