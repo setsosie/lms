@@ -111,6 +111,32 @@ class TestSetSeed:
         assert f.add_artifact(art) is False
         assert f.entries == []
 
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "class Cat (C : Type u) where\n  Hom : C → C → Type v",
+            "structure Cat (C : Type u) where\n  Hom : C → C → Type v",
+        ],
+    )
+    def test_agent_cannot_add_a_second_category_under_another_name(
+        self, tmp_path, code
+    ):
+        """The seed's `class Category` claims the concept; `Cat` is the same one."""
+        f = FoundationFile(tmp_path / "F.lean")
+        f.set_seed(load_seed())
+        art = Artifact(
+            id="a-1",
+            type=ArtifactType.DEFINITION,
+            natural_language="my own Category",
+            created_by="agent-0",
+            generation=1,
+            lean_code=code,
+            status=VerificationStatus.VERIFIED_LEAN,
+        )
+        assert f.add_artifact(art) is False
+        assert f.entries == []
+        assert "`Category`" in (f.rejection_reason("a-1") or "")
+
     def test_seed_universes_are_normalised_away(self, tmp_path):
         """The seed sits below the header's `universe u v w`; repeating those
         names is a duplicate-declaration error in the merged file."""

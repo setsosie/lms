@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from lms.crash_log import atomic_write_text
+from lms.lean.imports import imported_modules
 
 
 # =============================================================================
@@ -59,6 +60,11 @@ ALLOWED_IMPORTS_PHASE_1 = [
     "Mathlib.Algebra.Ring.Basic",
 ]
 
+# What FROM-SCRATCH agents may import. Every agent is told to reuse verified
+# work through `import LMS.Foundation`; a list without it refused every such
+# attempt before Lean ran, so no generation could build on an earlier one.
+ALLOWED_IMPORTS_FROM_SCRATCH = ["LMS.Foundation", *ALLOWED_IMPORTS_FOUNDATION]
+
 
 def validate_imports(
     code: str, allowed: list[str] | None = None, forbidden: list[str] | None = None
@@ -73,12 +79,10 @@ def validate_imports(
     Returns:
         (valid, error_message) - True if valid, error message if not
     """
-    import re
-
-    # Extract all imports
-    imports = re.findall(r"^\s*import\s+([A-Za-z][A-Za-z0-9_.]*)", code, re.MULTILINE)
-
-    for imp in imports:
+    # Every name the verifier hands Lean as an import: all of them on a line
+    # (Lean 4 takes one and fails on the rest), and those on an `import` line
+    # inside a block comment, which the verifier hoists out of the comment.
+    for imp in imported_modules(code):
         # Check forbidden first. Dot-aware: `Mathlib.CategoryTheory` matches
         # itself and its submodules, not `Mathlib.CategoryTheoryFoo`.
         if forbidden:
@@ -708,9 +712,13 @@ STACKS_CHAPTER_4_FROM_SCRATCH = Goal(
         "Mathlib.CategoryTheory - that defeats the purpose! Use only foundational imports."
     ),
     source="The Stacks Project, Chapter 4: Categories (https://stacks.math.columbia.edu/tag/0011)",
-    allowed_imports=ALLOWED_IMPORTS_FOUNDATION,
+    allowed_imports=ALLOWED_IMPORTS_FROM_SCRATCH,
     forbidden_imports=FORBIDDEN_IMPORTS,
     preamble=FROM_SCRATCH_PREAMBLE,
+    # A bare foundation. DEF-CAT asks agents to define `Category`; the shipped
+    # seed already declares it, so the foundation would refuse every agent's
+    # definition as a second one.
+    seed="",
     definitions=[
         # === TIER 1: CORE DEFINITIONS (must build these yourself!) ===
         StacksDefinition(

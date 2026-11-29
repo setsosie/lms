@@ -200,12 +200,11 @@ class LeanProject:
         Returns:
             Set of import paths (e.g., {"Mathlib.CategoryTheory.Yoneda"})
         """
-        # Match: import Foo.Bar.Baz
-        pattern = r"^\s*import\s+([A-Za-z][A-Za-z0-9_.]*)"
-        imports = set()
-        for match in re.finditer(pattern, code, re.MULTILINE):
-            imports.add(match.group(1))
-        return imports
+        from lms.lean.imports import imported_modules
+
+        # The same reading as the goal's import policy, so the two can't
+        # disagree on what a line imports.
+        return set(imported_modules(code))
 
     def _compute_import_hash(self, imports: set[str]) -> str:
         """Compute hash of current import set for change detection."""

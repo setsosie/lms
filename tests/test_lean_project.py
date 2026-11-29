@@ -100,6 +100,14 @@ import Mathlib.Data.Nat.Basic
         imports = project._extract_imports(code)
         assert imports == {"Mathlib.Data.Nat.Basic"}
 
+    def test_extract_imports_reads_every_module_on_a_line(self):
+        project = LeanProject("/tmp/fake")
+        code = "import Mathlib.Logic.Basic Mathlib.Tactic.Common -- Not.This\n"
+        assert project._extract_imports(code) == {
+            "Mathlib.Logic.Basic",
+            "Mathlib.Tactic.Common",
+        }
+
     def test_compute_import_hash_deterministic(self):
         """Test that hash is deterministic."""
         project = LeanProject("/tmp/fake")

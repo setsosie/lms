@@ -91,6 +91,26 @@ def test_milestone_prefix_is_dropped() -> None:
     assert tag_name_matches("MILESTONE: Yoneda lemma", code) is True
 
 
+@pytest.mark.parametrize(
+    "tag_name", ["Lemma 4.2.1", "Definition: (Categories)", "MILESTONE: Lemma: of the"]
+)
+def test_a_name_with_no_words_left_can_still_close(tag_name: str) -> None:
+    """Nothing to match against, like a tag with no known name: it closes as
+    before rather than never, which would lock its dependents for the run."""
+    code = "theorem foo_bar : True := trivial"
+    assert tag_name_matches(tag_name, code) is True
+
+
+@pytest.mark.asyncio
+async def test_a_committee_artifact_closes_a_tag_whose_name_has_no_words(
+    tmp_path: Path,
+) -> None:
+    society = _committee(tmp_path, "Lemma 4.2.1")
+    await society.run_generation(0)
+    assert society.dependency_graph is not None
+    assert society.dependency_graph.nodes["T1"].status == TaskStatus.DONE
+
+
 # --- Where a verified artifact closes its tag --------------------------------
 
 

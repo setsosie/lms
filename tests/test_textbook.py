@@ -53,7 +53,10 @@ class TestTextbook:
         )
 
         assert len(textbook) == 1
-        assert textbook.entries[0].title == "Namespace collisions cause ambiguous term errors"
+        assert (
+            textbook.entries[0].title
+            == "Namespace collisions cause ambiguous term errors"
+        )
         assert textbook.entries[0].entry_type == "error"
 
     def test_search_by_content(self):
@@ -139,13 +142,27 @@ class TestTextbook:
         """Context includes recent successes."""
         textbook = Textbook()
         textbook.add("Failed attempt", "a", 1, entry_type="writeup")
-        textbook.add("Success story", "a", 2, entry_type="success", title="Breakthrough")
+        textbook.add(
+            "Success story", "a", 2, entry_type="success", title="Breakthrough"
+        )
         textbook.add("Another writeup", "a", 3, entry_type="writeup")
 
         context = textbook.get_for_context(max_tokens=800)
 
         # Success should be included
         assert "Success story" in context or "Breakthrough" in context
+
+    def test_an_entry_too_long_to_fit_does_not_hide_the_ones_after_it(self):
+        """A group's whole transcript is the newest entry and the first one tried."""
+        textbook = Textbook()
+        textbook.add("Use `simp only` here", "a", 1, title="Short tip")
+        textbook.add("x" * 10_000, "group-0", 2, entry_type="transcript", title="Huge")
+
+        context = textbook.get_for_context(max_tokens=400)
+
+        assert "x" * 100 not in context
+        assert "Use `simp only` here" in context
+        assert len(context) <= 400 * 4
 
     def test_save_and_load(self, tmp_path: Path):
         """Textbook can be saved and loaded."""

@@ -1004,6 +1004,35 @@ def Cat.other_helper : Nat := 99""",
         # But Category.helper should be there (from accepted artifact)
         assert "Category.helper" in names
 
+    def test_an_agents_class_claims_its_concept(self, tmp_path: Path):
+        """The rule the seed's `class Category` follows applies to agents' classes,
+        at add time, on a resume and after a rollback alike."""
+
+        def artifact(artifact_id: str, code: str, generation: int) -> Artifact:
+            return Artifact(
+                id=artifact_id,
+                type=ArtifactType.DEFINITION,
+                natural_language="category",
+                lean_code=code,
+                status=VerificationStatus.VERIFIED_LEAN,
+                created_by="agent-0",
+                generation=generation,
+            )
+
+        path = tmp_path / "LMS" / "Foundation.lean"
+        first = artifact("a", "class Category (C : Type u) where\n  x : Nat", 0)
+        second = artifact("b", "structure Cat where\n  y : Nat", 1)
+
+        foundation = FoundationFile(path)
+        assert foundation.add_artifact(first) is True
+        assert foundation.add_artifact(second) is False
+
+        foundation.save()
+        assert FoundationFile.load(path).add_artifact(second) is False
+
+        foundation.restore(foundation.snapshot_before(1))
+        assert foundation.add_artifact(second) is False
+
     def test_an_artifact_restating_a_definition_is_refused(self, tmp_path: Path):
         """Its other entries could bind to a declaration they weren't verified against."""
         foundation = FoundationFile(tmp_path / "LMS" / "Foundation.lean")

@@ -451,6 +451,27 @@ class TestDependencyGraphFromGoal:
         # CH4-B should unlock CH5-A
         assert "CH5-A" in graph.nodes["CH4-B"].unlocks
 
+    def test_sections_order_by_number_not_by_text(self):
+        """As text, "4.10" sorts before "4.2" and became 4.2's dependency."""
+        goal = Goal(
+            name="Test",
+            description="...",
+            source="...",
+            definitions=[
+                StacksDefinition(tag="S10", section="4.10", name="S10", content="."),
+                StacksDefinition(tag="S2", section="4.2", name="S2", content="."),
+                StacksDefinition(tag="S9", section="4.9", name="S9", content="."),
+                StacksDefinition(tag="N1", section="5.1", name="N1", content="."),
+            ],
+        )
+        graph = DependencyGraph.from_goal(goal)
+
+        assert graph.nodes["S2"].requires == []
+        assert graph.nodes["S9"].requires == ["S2"]
+        assert graph.nodes["S10"].requires == ["S2", "S9"]
+        # Chapter 5 starts from the last section of chapter 4, which is 4.10.
+        assert graph.nodes["N1"].requires == ["S10"]
+
     def test_from_goal_availability_cascade(self):
         """Test that availability cascades when dependencies are done."""
         defn_a = StacksDefinition(
