@@ -651,8 +651,12 @@ class TestNameHitIsEvidenceNotN0:
 
     @staticmethod
     def classify(lean: str, stage: str, key: str, found: SearchHit):
-        stages = {s: empty_backend(s) for s in ("name", "loogle", "exact_probe", "semantic")}
-        stages[stage] = RecordedBackend(stage, {key: StageOutcome(stage, True, hits=[found])})
+        stages = {
+            s: empty_backend(s) for s in ("name", "loogle", "exact_probe", "semantic")
+        }
+        stages[stage] = RecordedBackend(
+            stage, {key: StageOutcome(stage, True, hits=[found])}
+        )
         return NoveltyClassifier(list(stages.values())).classify(lean)
 
     def test_the_name_comes_from_source_without_comments(self):
@@ -1202,7 +1206,12 @@ class TestMeasureDensity:
         assert report["n1_with_decisive_stages"] == 0
 
     def test_stage_counts_include_statements_that_stopped_early(self):
-        stages = [comp_obj_closed(), empty_backend("name"), empty_backend("loogle"), empty_backend("semantic")]
+        stages = [
+            comp_obj_closed(),
+            empty_backend("name"),
+            empty_backend("loogle"),
+            empty_backend("semantic"),
+        ]
         report = measure_density(arc_doc(), NoveltyClassifier(stages))
         assert report["max_n1_confidence_reached"] == pytest.approx(0.9)
         assert report["statements_by_stages_run"] == {"1": 1, "4": 1}
