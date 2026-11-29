@@ -2,6 +2,7 @@
 
 import pytest
 
+from lms.prompts import get_prompt
 from lms.providers.base import GenerationResponse, TokenUsage
 from lms.working_group import (
     Role,
@@ -11,10 +12,11 @@ from lms.working_group import (
     WorkingGroupState,
     WorkingGroup,
     create_working_group,
-    CHAIR_SYSTEM_PROMPT,
-    RESEARCHER_SYSTEM_PROMPT,
-    SCRIBE_SYSTEM_PROMPT,
 )
+
+CHAIR_SYSTEM_PROMPT = get_prompt("chair_system").content
+RESEARCHER_SYSTEM_PROMPT = get_prompt("researcher_system").content
+SCRIBE_SYSTEM_PROMPT = get_prompt("scribe_system").content
 
 
 class TestRole:

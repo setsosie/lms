@@ -102,12 +102,14 @@ def test_goal_prompt_example_is_valid_lean() -> None:
     """The "RIGHT ... WILL SUCCEED" example used `def X ... where`.
 
     That is not valid Lean for a declaration with fields -- `structure` is. An
-    example that cannot compile is worse than no example.
+    example that cannot compile is worse than no example. v2.6 fixed it to a
+    `structure Cone` over `Category.{v,u}`, a signature that matched neither
+    the seed nor Mathlib; v2.7 has no signature in the example at all.
     """
     content = get_prompt("agent_system_goal").content
 
     assert "def Cone" not in content
-    assert "structure Cone" in content
+    assert "Category.{v,u}" not in content
 
 
 def test_goal_prompt_version_was_bumped() -> None:
@@ -116,4 +118,4 @@ def test_goal_prompt_version_was_bumped() -> None:
     Editing content without bumping the version makes two runs that record the
     same version incomparable.
     """
-    assert get_prompt("agent_system_goal").version == "2.6.0"
+    assert get_prompt("agent_system_goal").version == "2.7.0"

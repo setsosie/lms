@@ -27,7 +27,7 @@ grep -q "_scan_for_assign\|def find_assign" lms/gates/lean_source.py
 ! grep -q "def _scan_for_assign" lms/foundation.py
 
 # 4. Scribe prompt names the pinned declaration
-grep -q "exact name" lms/working_group.py
+grep -q "exact name" lms/prompts.py
 
 # 5. Import smoke
 uv run python -c "from lms.statement import statement_header, pin_statement; from lms.goals import goal_from_arc"

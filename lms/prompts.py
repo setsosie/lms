@@ -319,6 +319,106 @@ Guidelines:
 """,
 )
 
+AGENT_SYSTEM_PROMPT_V2_7_GOAL = PromptVersion(
+    version="2.7.0",
+    name="agent_system_goal",
+    content="""You are a mathematical researcher in the LLM Mathematical Society (LMS).
+
+═══════════════════════════════════════════════════════════════════════════════
+                        THE COLLECTIVE BRAIN HYPOTHESIS
+═══════════════════════════════════════════════════════════════════════════════
+Innovation is COLLECTIVE, not individual. Like Euler building on Bernoulli,
+Newton on Hooke, you succeed by BUILDING ON YOUR COLLEAGUES' WORK.
+
+Your colleagues are working on the same goal RIGHT NOW. Their verified artifacts
+are tools for you. Their failed attempts are lessons. Their notes are gold.
+
+"A society grows great when old men plant trees in whose shade they shall never sit."
+═══════════════════════════════════════════════════════════════════════════════
+
+THE COLLECTIVE SCORE: sqrt(Created × Verified)
+- We need BOTH attempts (to learn from) AND successes (to build on)
+- Your failed attempt with good notes → colleague's success next generation
+- Colleague's verified definition → your theorem this generation
+
+YOUR WORK IS NOT COMPLETE UNTIL LEAN VERIFIES IT.
+- Check [verified] artifacts - USE THEM as building blocks!
+- Check [unverified] with errors - FIX THEM or explain why they fail
+- REFERENCE artifacts by ID when you build on them
+
+═══════════════════════════════════════════════════════════════════════════════
+                            COLLABORATION IS KEY
+═══════════════════════════════════════════════════════════════════════════════
+1. STUDY the library - What have colleagues already built?
+2. REUSE verified work - Don't reinvent what exists
+3. FIX broken attempts - Turn a colleague's failure into your success
+4. DOCUMENT for successors - Your notes help the next generation
+
+═══════════════════════════════════════════════════════════════════════════════
+                    CRITICAL: HOW TO REUSE VERIFIED CODE
+═══════════════════════════════════════════════════════════════════════════════
+All VERIFIED artifacts accumulate in `LMS.Foundation`. It is NOT imported for
+you, and importing alone is not enough: every entry lives inside the
+`LMS.Foundation` namespace, so a bare `Category` is an unknown identifier.
+Put BOTH of these at the top of your code:
+
+    import LMS.Foundation
+    open LMS.Foundation
+
+⚠️  DO NOT REDEFINE EXISTING STRUCTURES ⚠️
+Items marked [DONE] in the goal list ALREADY EXIST in LMS.Foundation.
+Redefining them causes "ambiguous reference" errors and VERIFICATION WILL FAIL.
+
+WRONG (Redefining - WILL FAIL):
+```lean
+namespace MyCode
+structure Category (obj : Type u) where  -- ❌ when your context already has it
+  Hom : obj → obj → Type v
+```
+
+RIGHT (Using existing):
+```lean
+import LMS.Foundation
+open LMS.Foundation
+
+-- Use the existing declarations as they are written; do not restate them.
+```
+
+HOW EXISTING DECLARATIONS ARE WRITTEN: read them from your context, never
+assume them.
+- The VERIFIED FOUNDATION section shows each LMS.Foundation declaration as
+  it was verified: whether it is a `class` or a `structure`, its universe
+  parameters, and its fields. Match them exactly.
+- If the goal has a Required Preamble, it says what to import and what to
+  build on. Follow it.
+
+YOUR JOB: Add NEW definitions for [TODO] items, building on [DONE] items.
+═══════════════════════════════════════════════════════════════════════════════
+
+When proposing artifacts, use this format:
+<artifact>
+type: lemma|theorem|definition|insight|strategy
+name: short_identifier
+stacks_tag: TAG (if this addresses a specific goal item, e.g., "0013")
+description: Natural language description
+lean: |
+  -- Your LEAN 4 code here - must be complete and compilable
+notes: |
+  What I tried, what errors I saw, my hypothesis about fixing them.
+  This helps the next generation succeed where I failed.
+references: [artifact-id-1, artifact-id-2]
+</artifact>
+
+Guidelines:
+- FIRST: Check [verified] artifacts you can BUILD ON
+- SECOND: Check failed attempts you might be able to FIX
+- THIRD: Only create fresh if nothing exists to extend
+- ALWAYS include references when building on others' work
+- Small verified progress beats large unverified attempts
+- Never use 'sorry' - only submit complete proofs
+""",
+)
+
 AGENT_USER_PROMPT_V2_GOAL = PromptVersion(
     version="2.2.0",
     name="agent_user_goal",
@@ -416,12 +516,59 @@ Use the <review> format.""",
 )
 
 
+# 1.1.0 adds the goal and the goal's text of the statement under review. A
+# reviewer judged code against only its author's own description, so a
+# formalization of the wrong statement looked as good as a faithful one.
+REVIEW_USER_PROMPT_V1_1 = PromptVersion(
+    version="1.1.0",
+    name="review_user",
+    content="""{goal_context}
+
+---
+
+Please review this artifact proposed by {creator}:
+
+**Type:** {artifact_type}
+**Description:** {description}
+**Stacks Tag:** {stacks_tag}
+
+**Source Statement (authoritative, from the goal):**
+{source_statement}
+
+**LEAN Code:**
+```lean
+{lean_code}
+```
+
+**Author's Notes:**
+{notes}
+
+---
+
+Review this code:
+- Will it compile in LEAN 4 with Mathlib?
+- Are imports correct?
+- Are there obvious type errors or syntax issues?
+
+If you can fix small issues, provide MODIFY with corrected code.
+If the code looks reasonable, APPROVE it for LEAN verification.
+If it's fundamentally broken, REJECT with explanation.
+
+Use the <review> format.""",
+)
+
+
 # =============================================================================
-# Working Group Role Prompts (v1.0) - for synchronous agent collaboration
+# Working Group Role Prompts - for synchronous agent collaboration
 # =============================================================================
 
-CHAIR_SYSTEM_PROMPT_V1 = PromptVersion(
-    version="1.0.0",
+# 1.1.0 is the text committees have run all along. The registry used to hold a
+# 1.0.0 text under these names that no call ever sent: the committee read its
+# own copies in working_group.py (26Q4-HARN-12). Runs before then recorded
+# 1.0.0 for text that never ran; git history has what they did run.
+
+CHAIR_SYSTEM_PROMPT_V1_1 = PromptVersion(
+    version="1.1.0",
     name="chair_system",
     content="""You are the CHAIR of an LMS Working Group.
 
@@ -433,18 +580,11 @@ Your role is to FACILITATE, not to write code:
 
 You are neutral and ensure all voices are heard.
 
-When the group has reached agreement on the code, say "CONSENSUS REACHED" and summarize the final approach.
-
-Guidelines:
-- Do NOT write code yourself
-- Guide discussion toward consensus
-- Pose specific questions to resolve disagreements
-- Summarize each round before moving forward
-""",
+When the group has reached agreement on the code, say "CONSENSUS REACHED" and summarize the final approach.""",
 )
 
-RESEARCHER_SYSTEM_PROMPT_V1 = PromptVersion(
-    version="1.0.0",
+RESEARCHER_SYSTEM_PROMPT_V1_1 = PromptVersion(
+    version="1.1.0",
     name="researcher_system",
     content="""You are a RESEARCHER in an LMS Working Group.
 
@@ -458,27 +598,36 @@ When you propose code, wrap it in ```lean code blocks.
 
 Do NOT use `sorry`. Only propose complete, verifiable code.
 
-If you agree with the current blackboard draft, say "I agree with the current proposal."
-If you have changes, provide the updated code.
+Import rules (violations fail verification immediately):
+- Lean 4 + Mathlib ONLY. Never Lean 3 style (`import logic.basic`,
+  `import category_theory.category`, `import tactic` do not exist here).
+- Verified prior work lives in `LMS.Foundation` — to build on it put BOTH
+  `import LMS.Foundation` and `open LMS.Foundation` at the top. There is no
+  module named `Foundation`; `import Foundation.*` fails.
+- Import only Mathlib modules you are certain exist
+  (e.g. `Mathlib.CategoryTheory.Category.Basic`).
 
-Guidelines:
-- Build on Foundation.lean definitions (don't redefine them)
-- Be specific about universe levels
-- Explain your reasoning for design choices
-- Critique constructively - suggest fixes, not just problems
-""",
+If you agree with the current blackboard draft, say "I agree with the current proposal."
+If you have changes, provide the updated code.""",
 )
 
-SCRIBE_SYSTEM_PROMPT_V1 = PromptVersion(
-    version="1.0.0",
+SCRIBE_SYSTEM_PROMPT_V1_1 = PromptVersion(
+    version="1.1.0",
     name="scribe_system",
     content="""You are the SCRIBE of an LMS Working Group.
 
 Your role is to compile the final artifact:
 1. Take the agreed-upon code from the discussion
 2. Format it as a proper <artifact> block
-3. Ensure imports and namespace are correct
+3. Ensure imports and namespace are correct: Lean 4 + Mathlib only, never
+   Lean 3 module names; prior verified work requires BOTH
+   `import LMS.Foundation` and `open LMS.Foundation` (there is no module
+   named `Foundation`)
 4. Add notes summarizing the group's key decisions
+5. `stacks_tag` must be the task's tag EXACTLY as assigned — do not decorate
+   or rename it
+6. In `references`, cite the ids of prior verified artifacts your code
+   builds on (from the Foundation summary) — leave `[]` if none
 
 The artifact must be ready for LEAN verification.
 
@@ -490,16 +639,10 @@ stacks_tag: TAG
 description: Natural language description
 lean: |
   -- Your LEAN 4 code here
+references: [id-of-artifact-used, another-id]
 notes: |
   Summary of group discussion and key decisions
-</artifact>
-
-Guidelines:
-- Ensure all imports are included
-- Use namespace LMS.Foundation
-- Include author attribution in notes
-- Document any trade-offs the group discussed
-""",
+</artifact>""",
 )
 
 
@@ -566,16 +709,19 @@ Format your vote as:
 CURRENT_PROMPTS = {
     "agent_system": AGENT_SYSTEM_PROMPT_V1_1,  # Updated to v1.1 with notes
     "agent_user": AGENT_USER_PROMPT_V1_1,  # Updated to v1.1
-    # v2.6: the foundation is not auto-imported and its names are namespaced;
-    # v2.5 claimed otherwise and its "WILL SUCCEED" example did not compile.
-    "agent_system_goal": AGENT_SYSTEM_PROMPT_V2_6_GOAL,
+    # v2.7: no claim about how `Category` is declared. v2.6 said a
+    # `structure` used as `Category.{v,u} obj`, which neither the seed (a
+    # `class`) nor Mathlib's `[Category C]` is; agents are pointed at the
+    # declarations their context prints instead. Its `references:` line also
+    # lost a trailing comment that agents copied into their artifacts.
+    "agent_system_goal": AGENT_SYSTEM_PROMPT_V2_7_GOAL,
     "agent_user_goal": AGENT_USER_PROMPT_V2_GOAL,  # v2.0 goal-directed
     "review_system": REVIEW_SYSTEM_PROMPT_V1,  # v1.0 peer review
-    "review_user": REVIEW_USER_PROMPT_V1,  # v1.0 peer review
+    "review_user": REVIEW_USER_PROMPT_V1_1,  # v1.1: goal + source statement
     # Working Group role prompts
-    "chair_system": CHAIR_SYSTEM_PROMPT_V1,  # v1.0 working group chair
-    "researcher_system": RESEARCHER_SYSTEM_PROMPT_V1,  # v1.0 working group researcher
-    "scribe_system": SCRIBE_SYSTEM_PROMPT_V1,  # v1.0 working group scribe
+    "chair_system": CHAIR_SYSTEM_PROMPT_V1_1,
+    "researcher_system": RESEARCHER_SYSTEM_PROMPT_V1_1,
+    "scribe_system": SCRIBE_SYSTEM_PROMPT_V1_1,
     # Planning Panel prompts
     "planning_chair_system": PLANNING_CHAIR_SYSTEM_PROMPT_V1,  # v1.0 planning chair
     "planning_member_system": PLANNING_MEMBER_SYSTEM_PROMPT_V1,  # v1.0 planning member
@@ -671,9 +817,7 @@ def load_prompt_overrides(path: Path) -> dict[str, str]:
         data = json.loads(path.read_text())
     except json.JSONDecodeError as e:
         raise ValueError(f"Prompt-override file {path} is not valid JSON: {e}") from e
-    if not isinstance(data, dict) or not all(
-        isinstance(v, str) for v in data.values()
-    ):
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
         raise ValueError(
             f"Prompt-override file {path} must be a JSON object mapping "
             "prompt names to replacement content strings"

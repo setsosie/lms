@@ -1,5 +1,8 @@
 """Tests for LMS agents."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from lms.agent import Agent, AgentResponse
@@ -7,6 +10,7 @@ from lms.artifacts import Artifact, ArtifactType, ArtifactLibrary
 from lms.config import ProviderConfig
 from lms.providers.base import BaseLLMProvider, GenerationResponse, Message, TokenUsage
 from lms.lean.interface import VerificationStatus
+from lms.seed import load_seed
 
 
 class MockProvider(BaseLLMProvider):
@@ -415,3 +419,97 @@ references: []
             or "no definitions" in last_message.lower()
             or "starting" in last_message.lower()
         )
+
+
+class TestGoalSystemPrompt:
+    """`agent_system_goal` is what every flat and iterative agent reads first.
+
+    v2.6 told those agents the foundation's `Category` is a `structure` used
+    as `Category.{v,u} obj`. The seed declares `class Category`, and the
+    kernel goals build on Mathlib's `[Category C]`, so the arms that read it
+    were taught an API that does not exist while committees were not.
+    """
+
+    def _text(self) -> str:
+        from lms.prompts import get_prompt
+
+        return get_prompt("agent_system_goal").content
+
+    def test_makes_no_claim_about_how_category_is_declared(self):
+        text = self._text()
+        assert "STRUCTURE not class" not in text
+        assert "Category is a STRUCTURE" not in text
+        assert "Category.{v,u}" not in text
+
+    def test_points_at_the_context_that_shows_the_real_declarations(self):
+        from lms.foundation import FoundationFile
+        from lms.goals import Goal
+
+        text = self._text()
+        assert "VERIFIED FOUNDATION" in text
+        assert "Required Preamble" in text
+        # The pointers name headings the renderers actually print.
+        foundation = FoundationFile(Path("/nonexistent/LMS/Foundation.lean"))
+        foundation.set_seed(load_seed())
+        assert "VERIFIED FOUNDATION" in foundation.get_context_for_agent()
+        goal = Goal(name="g", description="d", source="s", preamble="import Mathlib")
+        assert "Required Preamble" in goal.to_prompt_context()
+
+    def test_template_references_line_ends_at_the_list(self):
+        """A comment after `references: [...]` is copied by agents, and the
+        old artifact pattern then matched nothing at all."""
+        template = re.search(r"<artifact>.*?</artifact>", self._text(), re.DOTALL)
+        assert template is not None
+        (line,) = [
+            ln for ln in template.group(0).splitlines() if ln.startswith("references:")
+        ]
+        assert line.rstrip().endswith("]")
+
+    def test_template_echoed_back_parses(self):
+        template = re.search(r"<artifact>.*?</artifact>", self._text(), re.DOTALL)
+        assert template is not None
+        echoed = template.group(0).replace(
+            "type: lemma|theorem|definition|insight|strategy", "type: theorem"
+        )
+        proposed, _ = Agent(id="a", provider=None)._parse_artifacts(echoed)  # type: ignore[arg-type]
+        assert len(proposed) == 1
+
+
+class TestReviewDecisionParsing:
+    """A reviewer's decision word reaches the society as written.
+
+    An unparsed review defaults to APPROVE, so a decision line the pattern
+    could not read turned a rejection into an approval.
+    """
+
+    @staticmethod
+    def parse(decision_line: str):
+        text = f"<review>\n{decision_line}\nreasoning: drops condition (1)\n</review>"
+        return Agent(id="a", provider=None)._parse_review(text)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "decision: REJECT",
+            "decision: REJECT - unfaithful to the statement",
+            "decision: **REJECT**",
+            "decision: REJECT (condition 1 missing)",
+        ],
+    )
+    def test_a_rejection_stays_a_rejection(self, line: str) -> None:
+        assert self.parse(line).decision == "REJECT"
+
+    def test_reasoning_on_the_decision_line_still_parses(self) -> None:
+        text = "<review>\ndecision: REJECT reasoning: vacuous\n</review>"
+        result = Agent(id="a", provider=None)._parse_review(text)  # type: ignore[arg-type]
+        assert (result.decision, result.reasoning) == ("REJECT", "vacuous")
+
+    def test_modify_with_a_note_keeps_its_code(self) -> None:
+        text = (
+            "<review>\ndecision: MODIFY - add the open line\n"
+            "reasoning: notation needs `open CategoryTheory`\n"
+            "modified_code: |\n  open CategoryTheory\n  def x : Nat := 1\n</review>"
+        )
+        result = Agent(id="a", provider=None)._parse_review(text)  # type: ignore[arg-type]
+        assert result.decision == "MODIFY"
+        assert result.modified_code is not None and "def x" in result.modified_code

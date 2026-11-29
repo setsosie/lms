@@ -102,6 +102,44 @@ class AgentResponse:
     tokens_used: TokenUsage | None = None
 
 
+class BudgetStop(Exception):
+    """A call was not issued because the run's token cap was reached."""
+
+
+@dataclass
+class TokenBudget:
+    """The run's token cap, checked before every LLM call in a generation.
+
+    The cap used to be checked only when a generation started, so a single
+    committee generation (~30 calls) could run far past it, by an amount that
+    depended on the mode. Arms compared at a matched budget (ADR 0003) would
+    then not have had matched budgets. One budget is shared by every call in
+    a generation, so parallel groups and agents see each other's spend as it
+    lands. Calls already in flight when the cap is reached still finish.
+
+    Attributes:
+        limit: The run's cap, or None for no cap.
+        used: Tokens spent so far, the run's total when the generation began
+            plus every call charged since.
+        refused: Calls not issued because the cap had been reached.
+    """
+
+    limit: int | None
+    used: int = 0
+    refused: int = 0
+
+    def allow(self) -> bool:
+        """Whether a new call may start; a refusal is counted."""
+        if self.limit is not None and self.used >= self.limit:
+            self.refused += 1
+            return False
+        return True
+
+    def charge(self, usage: TokenUsage | None) -> None:
+        if usage is not None:
+            self.used += usage.total_tokens
+
+
 # A YAML block-scalar header occupying its whole first line: `|`, `>`, with an
 # optional chomping indicator and indent indicator (`|-`, `|2`, `|2-`).
 _BLOCK_SCALAR_HEADER = re.compile(r"\A[ \t]*[|>][+-]?[0-9]?[+-]?[ \t]*\n")
@@ -159,7 +197,7 @@ def _clean_lean_code(raw: str | None) -> str | None:
     taken over unstripped payloads measures the parser, not the mathematics.
 
     Args:
-        raw: The `lean` group exactly as `ARTIFACT_PATTERN` captured it.
+        raw: The `lean` field exactly as `parse_artifact_blocks` captured it.
 
     Returns:
         Lean source with packaging removed and block indentation flattened, or
@@ -190,6 +228,159 @@ def _clean_lean_code(raw: str | None) -> str | None:
     return _rewrite_foundation_imports(text)
 
 
+_ARTIFACT_BLOCK = re.compile(r"<artifact>(?P<body>.*?)</artifact>", re.DOTALL)
+
+# Only these names start a field. A Lean line that merely looks like one --
+# `example: True := trivial` at column 0, a structure field `name : String`,
+# an assignment `name := ...` -- is code, so it never ends the `lean:` field
+# it sits in.
+_FIELD_HEADER = re.compile(
+    r"^(?P<indent>[ \t]*)"
+    r"(?P<field>type|name|stacks_tag|description|lean|notes|references)"
+    r"(?P<gap>[ \t]*):(?!=)(?P<rest>.*)$"
+)
+
+# The fields templates put after `lean:`. Agents often indent them to the
+# code's depth rather than the header's; written `notes:` exactly (no space
+# before the colon) at or above the code's own indentation, they end the code,
+# since no Lean line starts that way.
+_AFTER_LEAN = frozenset({"notes", "references"})
+
+# Words agents write in place of an empty bracketless `references:` list.
+_NO_REFERENCES = frozenset({"none", "null", "n/a", "na", "-"})
+
+
+@dataclass
+class ArtifactFields:
+    """The fields of one `<artifact>` block, as the agent wrote them.
+
+    `lean` is the raw field, block-scalar header and all, so callers can keep
+    it for the record and clean it with `_clean_lean_code`. The rest are
+    already reduced to their values. A field the block did not have is None.
+    """
+
+    type: str | None = None
+    name: str | None = None
+    stacks_tag: str | None = None
+    description: str | None = None
+    lean: str | None = None
+    notes: str | None = None
+    references: list[str] | None = None
+
+
+def _block_text(raw: str) -> str:
+    """A free-text field without its YAML packaging (`|`, indentation)."""
+    text = _BLOCK_SCALAR_HEADER.sub("", raw.replace("\r\n", "\n"), count=1)
+    return textwrap.dedent(text).strip()
+
+
+def _first_token(raw: str) -> str | None:
+    """The first word of a one-word field; prose or a comment after it is
+    the agent annotating, not part of the value. A list (`003Y, 02XH`) gives
+    its first item, without the separator."""
+    parts = raw.split()
+    if not parts:
+        return None
+    first = parts[0].split(",")[0].rstrip(";")
+    return first or None
+
+
+def _parse_references(raw: str) -> list[str]:
+    """Ids from `[a, b]`, ignoring anything after the list; a list may span
+    lines. Without brackets, the comma-separated words before any comment."""
+    bracketed = re.search(r"\[(?P<ids>[^\]]*)\]", raw)
+    if bracketed:
+        items = bracketed.group("ids").split(",")
+    else:
+        first_line = raw.split("\n", 1)[0].split("--", 1)[0]
+        items = [
+            i for i in first_line.split(",") if i.strip().lower() not in _NO_REFERENCES
+        ]
+    return [r for r in (i.strip().strip("'\"`") for i in items) if r]
+
+
+def _split_fields(body: str) -> dict[str, str]:
+    """Raw text of each field in one block's body, in any order.
+
+    A field runs from its header to the next field header at the same or a
+    shallower indentation, or to the end of the block. Deeper lines belong to
+    the field however they look, which is what lets `lean: |` hold code that
+    contains `name :` or `type :`. Code an agent left unindented under
+    `lean:` is kept too, because only a known field name ends it.
+    """
+    fields: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    current_field = ""
+    current_indent = 0
+    # Indentation of the first non-blank line of the current `lean:` field.
+    code_indent: int | None = None
+    for line in body.replace("\r\n", "\n").split("\n"):
+        header = _FIELD_HEADER.match(line)
+        ends_code = (
+            header is not None
+            and current_field == "lean"
+            and code_indent is not None
+            and header["field"] in _AFTER_LEAN
+            and not header["gap"]
+            and len(header["indent"]) <= code_indent
+        )
+        if header and (
+            current is None or len(header["indent"]) <= current_indent or ends_code
+        ):
+            current_field = header["field"]
+            code_indent = None
+            current_indent = len(header["indent"])
+            rest = header["rest"].strip()
+            current = [rest] if rest else []
+            # A repeated field keeps its first value; the repeat still ends
+            # the field before it, and its own lines go nowhere.
+            fields.setdefault(header["field"], current)
+        elif current is not None:
+            if code_indent is None and current_field == "lean" and line.strip():
+                if not _BLOCK_SCALAR_HEADER.match(line + "\n"):
+                    code_indent = len(line) - len(line.lstrip())
+            current.append(line)
+    return {
+        name: "\n".join(lines).rstrip().lstrip("\n") for name, lines in fields.items()
+    }
+
+
+def parse_artifact_blocks(text: str) -> list[ArtifactFields]:
+    """Every `<artifact>` block in `text`, parsed into its fields.
+
+    The one parser for agent proposals and working-group scribes. The two
+    used to parse with different regexes, and each lost artifacts the other
+    kept: the agent pattern needed every field in a fixed order and nothing
+    after `references: [...]`, so echoing its own prompt's template comment
+    produced no artifact; the group pattern ended `lean:` at any column-0
+    `word:` line and missed code that started on the `lean:` line.
+    """
+    parsed = []
+    for block in _ARTIFACT_BLOCK.finditer(text):
+        raw = _split_fields(block["body"])
+        kind = re.match(r"\w+", raw.get("type", "").strip())
+        parsed.append(
+            ArtifactFields(
+                type=kind.group(0).lower() if kind else None,
+                name=_first_token(raw["name"]) if "name" in raw else None,
+                stacks_tag=(
+                    _first_token(raw["stacks_tag"]) if "stacks_tag" in raw else None
+                ),
+                description=(
+                    _block_text(raw["description"]) if "description" in raw else None
+                ),
+                lean=raw.get("lean"),
+                notes=_block_text(raw["notes"]) if "notes" in raw else None,
+                references=(
+                    _parse_references(raw["references"])
+                    if "references" in raw
+                    else None
+                ),
+            )
+        )
+    return parsed
+
+
 class Agent:
     """An agent in the LLM Mathematical Society.
 
@@ -197,21 +388,6 @@ class Agent:
     and parsing the response for structured artifact definitions.
     Like 18th century mathematicians, they leave notes about their reasoning.
     """
-
-    # Regex to parse artifact blocks from LLM response
-    # Includes optional fields: stacks_tag, lean, notes
-    ARTIFACT_PATTERN = re.compile(
-        r"<artifact>\s*"
-        r"type:\s*(?P<type>\w+)\s*"
-        r"name:\s*(?P<name>\S+)\s*"
-        r"(?:stacks_tag:\s*(?P<stacks_tag>\S+)\s*)?"
-        r"description:\s*(?P<description>.+?)\s*"
-        r"(?:lean:\s*(?P<lean>.+?)\s*)?"
-        r"(?:notes:\s*(?P<notes>.+?)\s*)?"
-        r"references:\s*\[(?P<references>[^\]]*)\]\s*"
-        r"</artifact>",
-        re.DOTALL,
-    )
 
     def __init__(
         self,
@@ -317,6 +493,7 @@ class Agent:
         foundation: FoundationFile | None = None,
         ledger: CostLedger | None = None,
         trace_store: TraceStore | None = None,
+        budget: TokenBudget | None = None,
     ) -> IterativeResponse:
         """Propose artifacts with multiple verification attempts.
 
@@ -338,6 +515,10 @@ class Agent:
                 attributed to the statement it was spent on (or to overhead)
             trace_store: Optional store the whole session is transcribed into,
                 as one log holding every turn
+            budget: Optional token cap shared with the rest of the
+                generation. Once it is reached no further call is made: the
+                session ends with the latest attempt as its artifact and no
+                writeup
 
         Returns:
             IterativeResponse with all attempts and final writeup
@@ -400,13 +581,19 @@ Include error messages and how you fixed them. Be detailed - this helps future a
             trace_store, self.id, self.generation, "iterative", system_prompt.content
         )
 
+        stopped_by_budget = False
         for attempt_num in range(1, max_attempts + 1):
+            if budget is not None and not budget.allow():
+                stopped_by_budget = True
+                break
             # Query LLM
             call_start = time.monotonic()
             response = await self.provider.generate(
                 conversation,
                 system_prompt=system_prompt.content,
             )
+            if budget is not None:
+                budget.charge(response.usage)
             log.add_exchange(
                 conversation[-1].content,
                 response.content,
@@ -483,6 +670,15 @@ Include error messages and how you fixed them. Be detailed - this helps future a
             )
 
             if success:
+                if budget is not None and not budget.allow():
+                    log.success = True
+                    return IterativeResponse(
+                        attempts=attempts,
+                        final_artifact=artifact,
+                        success=True,
+                        writeup="",
+                        total_tokens=total_tokens,
+                    )
                 # Success! Ask for writeup
                 conversation.append(
                     Message(
@@ -496,6 +692,8 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                     conversation,
                     system_prompt=system_prompt.content,
                 )
+                if budget is not None:
+                    budget.charge(writeup_response.usage)
                 log.add_exchange(
                     conversation[-1].content,
                     writeup_response.content,
@@ -535,6 +733,15 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                         f"Analyze the error and try again. You have {max_attempts - attempt_num} attempts left.",
                     )
                 )
+            elif budget is not None and not budget.allow():
+                # Out of budget on the last attempt: keep it, skip the writeup.
+                return IterativeResponse(
+                    attempts=attempts,
+                    final_artifact=artifact,
+                    success=False,
+                    writeup="",
+                    total_tokens=total_tokens,
+                )
             else:
                 # Final attempt failed - ask for writeup anyway
                 conversation.append(
@@ -551,6 +758,8 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                     conversation,
                     system_prompt=system_prompt.content,
                 )
+                if budget is not None:
+                    budget.charge(writeup_response.usage)
                 log.add_exchange(
                     conversation[-1].content,
                     writeup_response.content,
@@ -578,6 +787,17 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                     writeup_title=writeup_title,
                     total_tokens=total_tokens,
                 )
+
+        if stopped_by_budget and attempts:
+            # Stopped by the cap partway: the latest attempt is the session's
+            # artifact, as it is when the attempts run out.
+            return IterativeResponse(
+                attempts=attempts,
+                final_artifact=attempts[-1].artifact,
+                success=False,
+                writeup="",
+                total_tokens=total_tokens,
+            )
 
         # No valid attempts at all
         return IterativeResponse(
@@ -706,29 +926,27 @@ Include error messages and how you fixed them. Be detailed - this helps future a
         proposed = []
         all_references = []
 
+        # A block without a type and a name cannot become an artifact: the
+        # id is built from both.
+        blocks = [b for b in parse_artifact_blocks(text) if b.type and b.name]
         # Count artifacts first to split token cost
-        matches = list(self.ARTIFACT_PATTERN.finditer(text))
         tokens_per_artifact = 0
-        if usage and matches:
-            tokens_per_artifact = usage.total_tokens // len(matches)
+        if usage and blocks:
+            tokens_per_artifact = usage.total_tokens // len(blocks)
 
-        for match in matches:
-            artifact_type = match.group("type").lower()
-            name = match.group("name")
-            description = match.group("description").strip()
-            lean_code_raw = match.group("lean")
+        for block in blocks:
+            # Non-None by the filter above.
+            assert block.type is not None and block.name is not None
+            artifact_type = block.type
+            name = block.name
+            description = block.description or ""
+            lean_code_raw = block.lean
             lean_code = _clean_lean_code(lean_code_raw)
 
-            # Parse notes - the agent's marginalia
-            notes = match.group("notes")
-            if notes:
-                notes = notes.strip()
+            # The agent's marginalia
+            notes = block.notes or None
 
-            # Parse references
-            refs_str = match.group("references").strip()
-            references = []
-            if refs_str:
-                references = [r.strip() for r in refs_str.split(",") if r.strip()]
+            references = block.references or []
 
             # Map type string to enum
             type_map = {
@@ -740,10 +958,7 @@ Include error messages and how you fixed them. Be detailed - this helps future a
             }
             art_type = type_map.get(artifact_type, ArtifactType.INSIGHT)
 
-            # Parse stacks_tag if present
-            stacks_tag = match.group("stacks_tag")
-            if stacks_tag:
-                stacks_tag = stacks_tag.strip()
+            stacks_tag = block.stacks_tag
 
             # Generate unique ID
             artifact_id = f"{artifact_type}-{name}-{uuid.uuid4().hex[:8]}"
@@ -768,9 +983,13 @@ Include error messages and how you fixed them. Be detailed - this helps future a
         return proposed, list(set(all_references))
 
     # Regex to parse review blocks from LLM response
+    # The decision word may carry markdown emphasis or trailing words
+    # ("REJECT - unfaithful"). An exact `\w+` then `reasoning:` failed the
+    # whole match on either, and an unparsed review defaults to APPROVE, so a
+    # rejection written that way became an approval.
     REVIEW_PATTERN = re.compile(
         r"<review>\s*"
-        r"decision:\s*(?P<decision>\w+)\s*"
+        r"decision:\s*[*_`\"']*(?P<decision>[A-Za-z]+)[^\n]*?\s*"
         r"reasoning:\s*(?P<reasoning>.+?)\s*"
         r"(?:modified_code:\s*(?P<modified_code>.+?)\s*)?"
         r"</review>",
@@ -778,13 +997,26 @@ Include error messages and how you fixed them. Be detailed - this helps future a
     )
 
     async def review(
-        self, pending: PendingReview, trace_store: TraceStore | None = None
+        self,
+        pending: PendingReview,
+        trace_store: TraceStore | None = None,
+        goal_context: str = "",
+        source_statement: str = "",
     ) -> ReviewResult:
         """Review another agent's artifact before LEAN verification.
+
+        A reviewer used to see only what the artifact's author wrote about
+        it, so it could not tell a faithful formalization from one of a
+        different statement. It now also gets the goal and the goal's own
+        text of the statement the artifact is for.
 
         Args:
             pending: The pending review containing the artifact to review
             trace_store: Optional store the exchange is transcribed into
+            goal_context: The goal's header: name, description, import
+                policy and required preamble
+            source_statement: The goal's text of the statement the artifact
+                claims to formalize
 
         Returns:
             ReviewResult with decision, reasoning, and optional modified code
@@ -796,6 +1028,8 @@ Include error messages and how you fixed them. Be detailed - this helps future a
         user_prompt = get_prompt("review_user")
 
         user_content = user_prompt.content.format(
+            goal_context=goal_context or "No goal is set for this run.",
+            source_statement=source_statement or "Not available.",
             creator=artifact.created_by,
             artifact_type=artifact.type.value,
             description=artifact.natural_language,
