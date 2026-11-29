@@ -11,8 +11,12 @@ VerifierKind = Literal["mock", "real", "mcp"]
 
 VERIFIER_KINDS: tuple[str, ...] = get_args(VerifierKind)
 
-# Kinds whose success actually means "Lean accepted this".
-LEAN_GRADE_KINDS: frozenset[str] = frozenset({"real", "mcp"})
+# Kinds whose success actually means "Lean accepted this", under the rules an
+# artifact is held to: strict auto-implicits, elaborated in the namespace it is
+# stored in. "mcp" runs Lean too, but on a file it rewrites (adding imports and
+# an `open`), without those rules, and through bare `lean` outside the project
+# when `lake` is missing, so its success is not that claim.
+LEAN_GRADE_KINDS: frozenset[str] = frozenset({"real"})
 
 
 class VerificationStatus(Enum):
@@ -101,6 +105,19 @@ class LeanVerifier(ABC):
             verifier_kind=self.verifier_kind,
             verifier_id=self.verifier_id,
         )
+
+    def lean_source(self, code: str) -> str:
+        """The file Lean is handed when this verifier checks `code`.
+
+        Anything that compiles `code` again on the verifier's behalf (the
+        gates' `#print axioms` and witness probes) must compile this, or it
+        tests something other than what was verified.
+        """
+        return code
+
+    def lean_name(self, name: str) -> str:
+        """The name a declaration that `code` calls `name` has in that file."""
+        return name
 
     def toolchain_info(self) -> dict[str, str | None]:
         """Toolchain provenance for the experiment metadata block.

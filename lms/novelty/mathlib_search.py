@@ -22,13 +22,14 @@ HTTP backends respect the public services' rate limits.
 """
 
 import hashlib
+import http.client
 import json
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from lms.gates.lean_source import strip_comments
+from lms.lean.project import find_toolchain_exe, run_lean_process_sync, verify_temp_dir
 
 LOOGLE_URL = "https://loogle.lean-lang.org"
 LEANSEARCH_URL = "https://leansearch.net"
@@ -272,7 +274,10 @@ class StatementQuery:
 class RateLimiter:
     """Sliding-window limiter: at most ``max_calls`` per ``window`` seconds.
 
-    ``clock``/``sleep`` are injectable so tests never actually wait.
+    ``clock``/``sleep`` are injectable so tests never actually wait. Safe to
+    share across threads: the novelty gate runs in ``asyncio.to_thread``, and
+    two threads that both read a free slot before either took one would go
+    over the limit together.
     """
 
     def __init__(
@@ -287,19 +292,23 @@ class RateLimiter:
         self._clock = clock
         self._sleep = sleep
         self._calls: deque[float] = deque()
+        self._lock = threading.Lock()
 
     def acquire(self) -> None:
-        now = self._clock()
-        while self._calls and now - self._calls[0] >= self.window:
-            self._calls.popleft()
-        if len(self._calls) >= self.max_calls:
-            wait = self.window - (now - self._calls[0])
-            if wait > 0:
-                self._sleep(wait)
+        # Held while sleeping, too: a waiting caller is next in line, and
+        # whoever arrives behind it has to wait for a later slot anyway.
+        with self._lock:
             now = self._clock()
             while self._calls and now - self._calls[0] >= self.window:
                 self._calls.popleft()
-        self._calls.append(self._clock())
+            if len(self._calls) >= self.max_calls:
+                wait = self.window - (now - self._calls[0])
+                if wait > 0:
+                    self._sleep(wait)
+                now = self._clock()
+                while self._calls and now - self._calls[0] >= self.window:
+                    self._calls.popleft()
+            self._calls.append(self._clock())
 
 
 class DiskCache:
@@ -440,6 +449,18 @@ class MathlibNameSearch:
         return StageOutcome(self.stage, available=True, hits=hits)
 
 
+#: What a request to a search service raises when the service or the network
+#: fails: a refused or reset connection or a timeout (all OSError, `URLError`
+#: included), a malformed or cut-off HTTP response, or a body that is not
+#: UTF-8 JSON. Each is a search that did not run.
+_HTTP_FAILURES: tuple[type[Exception], ...] = (
+    OSError,
+    http.client.HTTPException,
+    UnicodeDecodeError,
+    json.JSONDecodeError,
+)
+
+
 class _HttpBackend:
     """Shared plumbing for the JSON-over-HTTP backends."""
 
@@ -507,7 +528,7 @@ class LoogleBackend(_HttpBackend):
         url = f"{self.base_url}/json?q={urllib.parse.quote(q)}"
         try:
             data = self._get_json(url)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except _HTTP_FAILURES as exc:
             return StageOutcome(self.stage, available=False, error=str(exc)[:500])
         if isinstance(data, dict) and data.get("error"):
             return StageOutcome(
@@ -578,7 +599,7 @@ class ExactProbeBackend:
     ) -> None:
         self.project_dir = Path(project_dir)
         self.timeout = timeout
-        self._lake = shutil.which("lake")
+        self._lake = find_toolchain_exe("lake")
 
     def is_available(self) -> bool:
         return (
@@ -628,17 +649,20 @@ class ExactProbeBackend:
             return StageOutcome(
                 self.stage, available=False, error="no lake or Mathlib build"
             )
+        temp_dir = verify_temp_dir(self.project_dir)
+        temp_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
             suffix=".lean",
-            dir=self.project_dir,
+            prefix="exact_probe_",
+            dir=temp_dir,
             delete=False,
         ) as f:
             f.write(source)
             probe_path = Path(f.name)
         try:
             assert self._lake is not None
-            proc = subprocess.run(
+            proc = run_lean_process_sync(
                 [
                     self._lake,
                     "env",
@@ -647,10 +671,8 @@ class ExactProbeBackend:
                     "-DrelaxedAutoImplicit=false",
                     str(probe_path),
                 ],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
                 cwd=self.project_dir,
+                timeout=self.timeout,
             )
         except subprocess.TimeoutExpired:
             # An unfinished search is not an empty one.
@@ -738,7 +760,7 @@ class LeanSearchBackend(_HttpBackend):
         body = {"query": [self._query_string(query)], "num_results": self.num_results}
         try:
             data = self._post_json(f"{self.base_url}/search", body)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except _HTTP_FAILURES as exc:
             return StageOutcome(self.stage, available=False, error=str(exc)[:500])
         hits: list[SearchHit] = []
         unreadable = StageOutcome(

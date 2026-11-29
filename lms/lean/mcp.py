@@ -7,6 +7,7 @@ richer error messages and integration with the Lean project.
 import asyncio
 from pathlib import Path
 
+from lms.gates.lean_source import find_sorry
 from lms.lean.interface import LeanVerifier, VerificationResult, VerifierKind
 from lms.lean.project import LeanProject
 
@@ -22,6 +23,11 @@ class MCPLeanVerifier(LeanVerifier):
 
     Note: This requires the lean-lsp MCP server to be running and
     a valid Lean project at the specified path.
+
+    In fact it never reaches MCP (`_check_mcp_available` is a stub nothing
+    calls): it runs `lake env lean` on the code with imports added, without
+    `RealLeanVerifier`'s strictness flags or storage namespace. Its success is
+    therefore not Lean-grade (`LEAN_GRADE_KINDS`).
     """
 
     verifier_kind: VerifierKind = "mcp"
@@ -71,12 +77,13 @@ class MCPLeanVerifier(LeanVerifier):
                 error="Empty code provided",
             )
 
-        # Check for sorry (incomplete proofs)
-        if "sorry" in code:
+        # Check for sorry (incomplete proofs), outside comments
+        token = find_sorry(code)
+        if token is not None:
             return self._result(
                 success=False,
                 code=code,
-                error="Code contains 'sorry' - incomplete proof not allowed",
+                error=f"Code contains '{token}' - incomplete proof not allowed",
             )
 
         # Clean up leading pipe characters (YAML block scalar artifact)
@@ -99,14 +106,8 @@ class MCPLeanVerifier(LeanVerifier):
         # Auto-rebuild if new imports detected (prevents .olean errors)
         await self.project.ensure_built(cleaned_code)
 
-        # Write to temp file in the Lean project
-        temp_dir = self.project_path / "LMS" / "Temp"
-        temp_dir.mkdir(parents=True, exist_ok=True)
-
-        # Create a unique temp file
-        import uuid
-
-        temp_file = temp_dir / f"verify_{uuid.uuid4().hex[:8]}.lean"
+        # Scratch goes outside LMS/: `lake build` compiles everything under it.
+        temp_file = self.project.get_temp_file(cleaned_code)
 
         try:
             temp_file.write_text(cleaned_code)

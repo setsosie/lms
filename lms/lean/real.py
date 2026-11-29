@@ -1,10 +1,8 @@
 """Real LEAN 4 verifier using the actual LEAN compiler."""
 
-import asyncio
 import json
-import os
-import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from lms.foundation import (
@@ -13,15 +11,21 @@ from lms.foundation import (
     declared_universe_names,
     split_imports,
 )
+from lms.gates.lean_source import find_sorry
 from lms.lean.interface import LeanVerifier, VerificationResult, VerifierKind
-from lms.lean.project import LeanProject
+from lms.lean.project import (
+    LeanProject,
+    find_lake,
+    find_toolchain_exe,
+    run_lean_process,
+)
 
 
 class RealLeanVerifier(LeanVerifier):
     """Verifier that uses the actual LEAN 4 compiler.
 
     Runs LEAN 4 on the provided code and checks for compilation errors.
-    Also detects and rejects use of 'sorry' (incomplete proofs).
+    Also detects and rejects use of 'sorry' or 'admit' (incomplete proofs).
 
     When a project_dir is provided, automatically rebuilds when new
     imports are detected to prevent 'object file does not exist' errors.
@@ -92,32 +96,13 @@ class RealLeanVerifier(LeanVerifier):
         Raises:
             FileNotFoundError: If LEAN is not found
         """
-        lean = shutil.which("lean")
+        lean = find_toolchain_exe("lean")
         if lean:
             return lean
-
-        for candidate in self._toolchain_candidates("lean"):
-            if candidate.exists():
-                return str(candidate)
 
         raise FileNotFoundError(
             "LEAN 4 not found. Install via elan: https://github.com/leanprover/elan"
         )
-
-    @staticmethod
-    def _toolchain_candidates(exe: str) -> list[Path]:
-        """Elan bin locations to search, most specific first.
-
-        `ELAN_HOME` is honored by elan at runtime but is undocumented, and on a
-        cluster it routinely points somewhere other than `~/.elan` to keep
-        multi-GB toolchains off the home quota.
-        """
-        roots = []
-        elan_home = os.environ.get("ELAN_HOME")
-        if elan_home:
-            roots.append(Path(elan_home))
-        roots.append(Path.home() / ".elan")
-        return [root / "bin" / exe for root in roots]
 
     def _find_lake(self) -> str:
         """Find the `lake` executable.
@@ -127,15 +112,7 @@ class RealLeanVerifier(LeanVerifier):
         would break import-free verification on a machine without a toolchain.
         An unresolved name surfaces as a clear error at exec time instead.
         """
-        lake = shutil.which("lake")
-        if lake:
-            return lake
-
-        for candidate in self._toolchain_candidates("lake"):
-            if candidate.exists():
-                return str(candidate)
-
-        return "lake"
+        return find_lake()
 
     def toolchain_info(self) -> dict[str, str | None]:
         """Report the Lean toolchain and Mathlib revision this verifier binds.
@@ -221,6 +198,21 @@ class RealLeanVerifier(LeanVerifier):
         pieces.append("")
         return "\n".join(pieces)
 
+    def lean_source(self, code: str) -> str:
+        """`code` inside its storage namespace; see `_wrap_in_storage_namespace`."""
+        return self._wrap_in_storage_namespace(code)
+
+    def lean_name(self, name: str) -> str:
+        """`name` inside the storage namespace, unless it escapes via `_root_`.
+
+        `name` is as the candidate's own namespaces qualify it, so
+        `namespace Foo` + `theorem bar` is `Foo.bar` here and
+        `LMS.Foundation.Foo.bar` once wrapped.
+        """
+        if "_root_." in name:
+            return name.rsplit("_root_.", 1)[1]
+        return f"{FOUNDATION_NAMESPACE}.{name}"
+
     async def verify(self, code: str) -> VerificationResult:
         """Verify LEAN code using the real compiler.
 
@@ -242,16 +234,18 @@ class RealLeanVerifier(LeanVerifier):
                 error="Empty code provided",
             )
 
-        # Check for sorry (incomplete proofs) - we reject these
-        if "sorry" in code:
+        # Lean compiles an incomplete proof with only a warning, so it is
+        # rejected here. Comments don't count: "-- no sorry needed" is not one.
+        token = find_sorry(code)
+        if token is not None:
             return self._result(
                 success=False,
                 code=code,
-                error="Code contains 'sorry' - incomplete proof not allowed",
+                error=f"Code contains '{token}' - incomplete proof not allowed",
             )
 
         # What Lean actually sees: the candidate inside its storage namespace.
-        wrapped = self._wrap_in_storage_namespace(code)
+        wrapped = self.lean_source(code)
 
         # Auto-rebuild if new imports detected (prevents .olean errors)
         if self.project:
@@ -260,8 +254,6 @@ class RealLeanVerifier(LeanVerifier):
             temp_path.write_text(wrapped)
         else:
             # Fallback to system temp
-            import tempfile
-
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 suffix=".lean",
@@ -288,13 +280,9 @@ class RealLeanVerifier(LeanVerifier):
             cwd = None
 
         try:
-            # Run LEAN
             try:
-                proc = await asyncio.create_subprocess_exec(
-                    *command,
-                    cwd=cwd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
+                returncode, stdout, stderr = await run_lean_process(
+                    command, cwd=cwd, timeout=self.timeout
                 )
             except FileNotFoundError:
                 return self._result(
@@ -306,14 +294,7 @@ class RealLeanVerifier(LeanVerifier):
                         "required to verify code with imports."
                     ),
                 )
-
-            try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(),
-                    timeout=self.timeout,
-                )
-            except asyncio.TimeoutError:
-                proc.kill()
+            except TimeoutError:
                 return self._result(
                     success=False,
                     code=code,
@@ -321,7 +302,7 @@ class RealLeanVerifier(LeanVerifier):
                 )
 
             # Check result
-            if proc.returncode == 0:
+            if returncode == 0:
                 return self._result(
                     success=True,
                     code=code,
@@ -332,7 +313,7 @@ class RealLeanVerifier(LeanVerifier):
                 if not error_msg:
                     error_msg = stdout.decode("utf-8").strip()
                 if not error_msg:
-                    error_msg = f"LEAN returned exit code {proc.returncode}"
+                    error_msg = f"LEAN returned exit code {returncode}"
 
                 return self._result(
                     success=False,
@@ -341,6 +322,5 @@ class RealLeanVerifier(LeanVerifier):
                 )
 
         finally:
-            # Clean up temp file (unless using project manager which handles cleanup)
-            if not self.project:
-                temp_path.unlink(missing_ok=True)
+            # The file is this call's alone (`get_temp_file`); nothing reuses it.
+            temp_path.unlink(missing_ok=True)

@@ -55,15 +55,25 @@ class TestVerificationResultProvenance:
         )
         assert result.status is VerificationStatus.VERIFIED_HEURISTIC
 
-    @pytest.mark.parametrize("kind", ["real", "mcp"])
-    def test_lean_kinds_success_maps_to_verified_lean(self, kind):
+    def test_real_kind_success_maps_to_verified_lean(self):
         result = VerificationResult(
             success=True,
             code=GOOD_LOOKING_CODE,
-            verifier_kind=kind,
-            verifier_id=f"{kind}-verifier",
+            verifier_kind="real",
+            verifier_id="real-verifier",
         )
         assert result.status is VerificationStatus.VERIFIED_LEAN
+
+    def test_mcp_kind_success_is_only_heuristic(self):
+        """`MCPLeanVerifier` runs Lean, but on a rewritten file and without the
+        real verifier's strictness flags or storage namespace."""
+        result = VerificationResult(
+            success=True,
+            code=GOOD_LOOKING_CODE,
+            verifier_kind="mcp",
+            verifier_id="mcp-verifier",
+        )
+        assert result.status is VerificationStatus.VERIFIED_HEURISTIC
 
     @pytest.mark.parametrize("kind", ["mock", "real", "mcp"])
     def test_failure_maps_to_failed_regardless_of_kind(self, kind):

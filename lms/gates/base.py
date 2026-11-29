@@ -12,15 +12,15 @@ an audit that could not run must never be recorded as a pass. Inconclusive
 results route to D4 human review.
 """
 
-import asyncio
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
 
 from lms.lean.interface import LEAN_GRADE_KINDS, LeanVerifier
+from lms.lean.project import run_lean_process
 
 __all__ = [
     "Gate",
@@ -100,13 +100,19 @@ class GateRunner:
         return results
 
 
+def _as_given(text: str) -> str:
+    return text
+
+
 class LeanProbeRunner:
     """Runs a Lean snippet and captures its stdout.
 
     The verifier's `verify()` discards stdout, but `#print axioms` and witness
     probes answer *through* stdout, so gates need their own invocation. Reuses
     the configured verifier's toolchain paths and project so a probe compiles
-    in exactly the environment the artifact was verified in.
+    in exactly the environment the artifact was verified in -- and the
+    verifier's own rewrite of the source (`LeanVerifier.lean_source`), since
+    code that verified inside its storage namespace need not compile bare.
     """
 
     def __init__(
@@ -115,11 +121,19 @@ class LeanProbeRunner:
         cwd: Path | None,
         temp_dir: Path | None,
         timeout: float,
+        lean_source: Callable[[str], str] = _as_given,
+        lean_name: Callable[[str], str] = _as_given,
     ) -> None:
         self.command_prefix = tuple(command_prefix)
         self.cwd = cwd
         self.temp_dir = temp_dir
         self.timeout = timeout
+        self._lean_source = lean_source
+        self._lean_name = lean_name
+
+    def lean_name(self, name: str) -> str:
+        """The name a declaration `name` of the probed code has once compiled."""
+        return self._lean_name(name)
 
     @classmethod
     def from_verifier(cls, verifier: LeanVerifier | None) -> "LeanProbeRunner | None":
@@ -141,14 +155,23 @@ class LeanProbeRunner:
             cwd=project.project_dir,
             temp_dir=getattr(project, "temp_dir", None),
             timeout=getattr(verifier, "timeout", 30.0) * 2,
+            lean_source=verifier.lean_source,
+            lean_name=verifier.lean_name,
         )
 
-    async def run(self, code: str) -> tuple[int, str, str]:
-        """Compile `code`; return (returncode, stdout, stderr).
+    async def run(self, code: str, epilogue: str = "") -> tuple[int, str, str]:
+        """Compile `code` as the verifier did, then `epilogue`.
 
-        Raises OSError/asyncio.TimeoutError to the caller — gates translate
-        those into INCONCLUSIVE rather than swallowing them.
+        Returns (returncode, stdout, stderr). `epilogue` goes after the
+        verifier's rewrite, at top level, so it sees none of the candidate's
+        `open`s and names declarations as `lean_name` gives them.
+
+        Raises OSError/TimeoutError to the caller — gates translate those into
+        INCONCLUSIVE rather than swallowing them.
         """
+        source = self._lean_source(code)
+        if epilogue:
+            source = f"{source}\n{epilogue}\n"
         if self.temp_dir is not None:
             self.temp_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
@@ -158,26 +181,17 @@ class LeanProbeRunner:
             dir=self.temp_dir,
             delete=False,
         ) as f:
-            f.write(code)
+            f.write(source)
             probe_path = Path(f.name)
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *self.command_prefix,
-                str(probe_path),
+            returncode, stdout, stderr = await run_lean_process(
+                (*self.command_prefix, str(probe_path)),
                 cwd=self.cwd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                timeout=self.timeout,
             )
-            try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(), timeout=self.timeout
-                )
-            except TimeoutError:
-                proc.kill()
-                raise
             return (
-                proc.returncode if proc.returncode is not None else -1,
+                returncode,
                 stdout.decode("utf-8", errors="replace"),
                 stderr.decode("utf-8", errors="replace"),
             )

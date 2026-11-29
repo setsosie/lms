@@ -4,7 +4,8 @@ import pytest
 
 from lms.gates.axioms import ALLOWED_AXIOMS, AxiomGate, AxiomProber, ProbeError
 from lms.gates.base import GateOutcome
-from lms.gates.lean_source import extract_declarations, strip_comments
+from lms.gates.lean_source import extract_declarations, find_sorry, strip_comments
+from lms.lean.real import RealLeanVerifier
 
 
 def result_for(results, gate):
@@ -31,15 +32,46 @@ class FakeProber:
 class FakeRunner:
     """Stands in for LeanProbeRunner with a canned compile result."""
 
-    def __init__(self, returncode=0, stdout="", stderr=""):
+    def __init__(self, returncode=0, stdout="", stderr="", lean_name=None):
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
         self.code_seen: str | None = None
+        self.epilogue_seen: str | None = None
+        self._lean_name = lean_name or (lambda name: name)
 
-    async def run(self, code):
+    def lean_name(self, name):
+        return self._lean_name(name)
+
+    async def run(self, code, epilogue=""):
         self.code_seen = code
+        self.epilogue_seen = epilogue
         return (self.returncode, self.stdout, self.stderr)
+
+
+class TestFindSorry:
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "theorem t : True := sorry",
+            "theorem t : 1 = 1 := by admit",
+            "theorem t : 1 = 1 := by\n  admit",
+        ],
+    )
+    def test_found(self, code):
+        assert find_sorry(code) in ("sorry", "admit")
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "-- no sorry needed\ntheorem t : True := trivial",
+            "/- we admit nothing -/ theorem t : True := trivial",
+            "def sorry_free : Nat := 0",
+            "def admits : Nat := 0",
+        ],
+    )
+    def test_not_found(self, code):
+        assert find_sorry(code) is None
 
 
 class TestStripComments:
@@ -100,6 +132,17 @@ class TestStaticChecks:
 
     async def test_sorry_in_comment_not_flagged(self):
         results = await AxiomGate().check("-- sorry\ndef x : Nat := 0")
+        assert result_for(results, "T4.sorry").outcome is GateOutcome.PASSED
+
+    async def test_admit_rejected(self):
+        """`admit` is Lean 4's alias for `sorry`: it compiles to `sorryAx`."""
+        results = await AxiomGate().check("theorem t : 1 = 1 := by admit")
+        r = result_for(results, "T4.sorry")
+        assert r.outcome is GateOutcome.FAILED
+        assert "admit" in r.reason
+
+    async def test_admit_inside_a_longer_name_not_flagged(self):
+        results = await AxiomGate().check("def admitsLimits : Nat := 0")
         assert result_for(results, "T4.sorry").outcome is GateOutcome.PASSED
 
     async def test_new_axiom_rejected_with_name(self):
@@ -180,7 +223,46 @@ class TestAxiomProber:
     async def test_appends_print_axioms_lines(self):
         runner = FakeRunner(stdout="'a.b' does not depend on any axioms")
         await AxiomProber(runner).probe("theorem x : True := trivial", ["a.b"])
-        assert "#print axioms a.b" in (runner.code_seen or "")
+        assert "#print axioms a.b" in (runner.epilogue_seen or "")
+
+    async def test_names_declarations_as_the_verifier_compiled_them(self):
+        """The verifier compiles the candidate inside `LMS.Foundation`, and
+        Lean answers with the name it has there."""
+        runner = FakeRunner(
+            stdout="'LMS.Foundation.foo' depends on axioms: [propext]\n",
+            lean_name=RealLeanVerifier(lean_path="/fake/lean").lean_name,
+        )
+        found = await AxiomProber(runner).probe(
+            "theorem foo : True := trivial", ["foo"]
+        )
+        assert found == {"foo": ["propext"]}
+        assert runner.epilogue_seen == "#print axioms LMS.Foundation.foo"
+        # The code itself goes to the runner untouched; wrapping is its job.
+        assert runner.code_seen == "theorem foo : True := trivial"
+
+    async def test_parses_a_primed_name(self):
+        stdout = (
+            "'Foo'' depends on axioms: [propext]\n'Foo' does not depend on any axioms"
+        )
+        prober = AxiomProber(FakeRunner(stdout=stdout))
+        assert await prober.probe("code", ["Foo'", "Foo"]) == {
+            "Foo'": ["propext"],
+            "Foo": [],
+        }
+
+    async def test_parses_a_private_name(self):
+        stdout = (
+            "'_private.gate_probe_x.0.LMS.Foundation.foo' does not depend on any axioms"
+        )
+        prober = AxiomProber(FakeRunner(stdout=stdout))
+        assert await prober.probe("code", ["LMS.Foundation.foo"]) == {
+            "LMS.Foundation.foo": []
+        }
+
+    async def test_another_names_answer_is_not_this_ones(self):
+        prober = AxiomProber(FakeRunner(stdout="'X.foo' does not depend on any axioms"))
+        with pytest.raises(ProbeError, match="foo"):
+            await prober.probe("code", ["foo"])
 
     async def test_compile_failure_raises(self):
         prober = AxiomProber(FakeRunner(returncode=1, stderr="unknown constant"))
