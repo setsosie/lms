@@ -7,15 +7,15 @@ import math
 import os
 import secrets
 import signal
-import sys
+from collections.abc import Coroutine
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn, TypeVar
 
 from lms.agent import Agent
 from lms.config import SEED_SPACE, Config, ProviderConfig
-from lms.crash_log import CrashRecoveryLog
+from lms.crash_log import CrashRecoveryLog, atomic_write_text
 from lms.goals import get_goal, list_goals, Goal
 from lms.lean.interface import LeanVerifier
 from lms.lean.mock import MockLeanVerifier
@@ -98,35 +98,123 @@ def write_status(
         }
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "status.json").write_text(json.dumps(status, indent=2))
+    atomic_write_text(output_dir / "status.json", json.dumps(status, indent=2))
+
+
+_T = TypeVar("_T")
+
+#: How long a generation cancelled by a signal gets to unwind before the
+#: checkpoint is written regardless. Inside the 20 s a pack gives a run between
+#: SIGTERM and SIGKILL (`STOP_GRACE`), with room left to write the checkpoint.
+SHUTDOWN_UNWIND_S = 5.0
+
+
+class ShutdownRequest:
+    """A SIGINT or SIGTERM, acted on by the run loop instead of in the signal frame.
+
+    The handler used to write the checkpoint itself. A signal frame can open
+    anywhere, including inside `Society.save` writing the periodic checkpoint
+    or a generation halfway through updating the library, so the checkpoint
+    it wrote could be a mix of two states. Delivered through the event loop,
+    the request is only seen between steps of the running code.
+
+    The run loop cannot simply wait for the generation in flight to finish:
+    one can run for longer than Slurm waits between SIGTERM and SIGKILL. `run`
+    cancels it at the `await` it is parked on, and the caller checkpoints.
+    """
+
+    def __init__(self, society: Society, output_dir: Path, goal: Goal | None) -> None:
+        self.society = society
+        self.output_dir = output_dir
+        self.goal = goal
+        self.signal_name: str | None = None
+        self._event = asyncio.Event()
+
+    @property
+    def requested(self) -> bool:
+        return self._event.is_set()
+
+    def request(self, signum: int) -> None:
+        """Signal callback: note the request; the run loop does the rest."""
+        self.signal_name = signal.Signals(signum).name
+        print(f"\n[{self.signal_name}] Graceful shutdown requested...")
+        self._event.set()
+
+    async def run(self, coro: Coroutine[Any, Any, _T]) -> _T | None:
+        """`coro`'s result, or None if a shutdown was requested before it finished.
+
+        The coroutine is cancelled then, and given `SHUTDOWN_UNWIND_S` to
+        unwind; the state it leaves is what the checkpoint records, as it was
+        when the handler saved mid-generation. Its exceptions propagate as if
+        it had been awaited directly.
+        """
+        if self.requested:
+            coro.close()
+            return None
+        task = asyncio.ensure_future(coro)
+        stop = asyncio.ensure_future(self._event.wait())
+        try:
+            await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+        except BaseException:
+            task.cancel()
+            raise
+        finally:
+            stop.cancel()
+        if task.done():
+            return task.result()
+        task.cancel()
+        await asyncio.wait({task}, timeout=SHUTDOWN_UNWIND_S)
+        if task.done() and not task.cancelled():
+            task.exception()  # retrieved, so asyncio does not log it as lost
+        return None
+
+    def checkpoint_and_exit(self, crash_log: CrashRecoveryLog) -> NoReturn:
+        """Write the checkpoint the old handler wrote, then exit 0 as it did."""
+        print(f"Saving checkpoint to {self.output_dir}...")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.society.save(self.output_dir)
+        if self.goal:
+            self.goal.save(self.output_dir / "goal.json")
+        # `current_generation` is the next to run; the log wants the last done.
+        crash_log.log_shutdown(
+            f"signal {self.signal_name}", self.society.current_generation - 1
+        )
+        print("Checkpoint saved. Exiting.")
+        raise SystemExit(0)
 
 
 def setup_signal_handlers(
     society: Society,
     output_dir: Path,
     goal: Goal | None = None,
-) -> None:
-    """Setup handlers for graceful shutdown on SIGINT/SIGTERM.
+) -> ShutdownRequest:
+    """Route SIGINT/SIGTERM to a `ShutdownRequest` for the run loop.
+
+    Through the running event loop, so the callback runs between steps of the
+    code it interrupts rather than inside one. The loop removes the handlers
+    when it closes.
 
     Args:
         society: Society instance to save
         output_dir: Directory to save checkpoint
         goal: Optional goal to save
     """
+    shutdown = ShutdownRequest(society, output_dir, goal)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, shutdown.request, sig)
+    return shutdown
 
-    def handle_signal(signum, frame):
-        sig_name = "SIGINT" if signum == signal.SIGINT else "SIGTERM"
-        print(f"\n[{sig_name}] Graceful shutdown requested...")
-        print(f"Saving checkpoint to {output_dir}...")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        society.save(output_dir)
-        if goal:
-            goal.save(output_dir / "goal.json")
-        print("Checkpoint saved. Exiting.")
-        sys.exit(0)
 
-    signal.signal(signal.SIGINT, handle_signal)
-    signal.signal(signal.SIGTERM, handle_signal)
+def _exit_with_error(*lines: str) -> NoReturn:
+    """Print an error as the CLI always has, then exit 1.
+
+    The batch scripts tell a failed run from a finished one by its exit
+    status; printing and returning made every refusal exit 0.
+    """
+    for line in lines:
+        print(line)
+    raise SystemExit(1)
 
 
 def _sampling_seed(given: int | None) -> int:
@@ -296,10 +384,15 @@ async def run_experiment(
     # it persists between runs unless something clears it. Left alone, this
     # run's agents build on the previous run's leftovers -- or, on a fresh
     # clone, on the December mock-verified corpus checked into the repo.
-    await society.reset_foundation()
+    # A seed that does not compile is an environment fault: every generation
+    # would import a stale or missing module, so stop before spending tokens.
+    if not await society.reset_foundation():
+        _exit_with_error(
+            "Error: the seed foundation did not compile; not starting the run."
+        )
 
     # Setup signal handlers for graceful shutdown
-    setup_signal_handlers(society, output_dir, goal)
+    shutdown = setup_signal_handlers(society, output_dir, goal)
 
     # Print society members (agents)
     print("  Society Members:")
@@ -356,7 +449,7 @@ async def run_experiment(
         metadata["model"] = society.provider.config.model
         metadata.update(_request_settings(society.provider.config))
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+    atomic_write_text(output_dir / "metadata.json", json.dumps(metadata, indent=2))
 
     # Initialize crash recovery log
     crash_log = CrashRecoveryLog(output_dir)
@@ -370,11 +463,14 @@ async def run_experiment(
         mode = "iterative"
     else:
         mode = "standard"
+    crash: Exception | None = None
     try:
         for gen in range(n_generations):
             crash_log.log_generation_start(gen, mode)
             print(f"  Generation {gen + 1}/{n_generations}...", end=" ", flush=True)
-            result = await society.run_generation(gen)
+            result = await shutdown.run(society.run_generation(gen))
+            if result is None:
+                break
             crash_log.log_generation_end(
                 gen,
                 artifacts_created=result.artifacts_created,
@@ -410,8 +506,8 @@ async def run_experiment(
                     goal.save(output_dir / "goal.json")
                 metadata["generations_completed"] = society.current_generation
                 metadata["total_tokens_used"] = society.total_tokens_used
-                (output_dir / "metadata.json").write_text(
-                    json.dumps(metadata, indent=2)
+                atomic_write_text(
+                    output_dir / "metadata.json", json.dumps(metadata, indent=2)
                 )
                 crash_log.log_checkpoint(gen)
                 print(f"    [Checkpoint saved at gen {gen + 1}]")
@@ -425,6 +521,12 @@ async def run_experiment(
         print("  Saving checkpoint before exit...")
         output_dir.mkdir(parents=True, exist_ok=True)
         society.save(output_dir)
+        # Raised again once the run is written up, so the exit status says
+        # the run crashed: the batch scripts read nothing else.
+        crash = e
+
+    if shutdown.requested and crash is None:
+        shutdown.checkpoint_and_exit(crash_log)
 
     # Analyze results
     analysis = analyze_library(society.library, society.results)
@@ -524,11 +626,13 @@ async def run_experiment(
         # Save goal state separately for potential resumption
         goal.save(output_dir / "goal.json")
 
-    (output_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+    atomic_write_text(output_dir / "metadata.json", json.dumps(metadata, indent=2))
 
     print(f"\nResults saved to: {output_dir}")
     if society.current_generation < n_generations:
         print(f"  To resume: uv run python -m lms.run --resume {output_dir}")
+    if crash is not None:
+        raise crash
 
 
 async def resume_experiment(
@@ -633,8 +737,7 @@ async def resume_experiment(
     try:
         society = Society.load(checkpoint_dir, provider, verifier)
     except ValueError as e:
-        print(f"Error: {e}")
-        return
+        _exit_with_error(f"Error: {e}")
 
     # If mixed mode, update the providers list
     if providers:
@@ -660,11 +763,10 @@ async def resume_experiment(
     # Enable committee mode if requested
     if use_working_groups:
         if society.goal is None:
-            print(
+            _exit_with_error(
                 "Error: --groups requires a goal, and this checkpoint has none. "
                 "Committee mode allocates tasks from the goal's dependency graph."
             )
-            return
         society.use_working_groups = True
         society.n_working_groups = n_working_groups
         society.max_repair_attempts = max_repair_attempts
@@ -688,11 +790,12 @@ async def resume_experiment(
     # The resume counterpart of run_experiment's reset: the project's
     # Foundation.lean is whatever the last job left behind, not this run's.
     if not await society.restore_foundation():
-        print("Error: the checkpoint's foundation did not compile; not resuming.")
-        return
+        _exit_with_error(
+            "Error: the checkpoint's foundation did not compile; not resuming."
+        )
 
     # Setup signal handlers for graceful shutdown
-    setup_signal_handlers(society, checkpoint_dir, society.goal)
+    shutdown = setup_signal_handlers(society, checkpoint_dir, society.goal)
 
     # Initialize crash recovery log (appends to existing log)
     crash_log = CrashRecoveryLog(checkpoint_dir)
@@ -711,7 +814,9 @@ async def resume_experiment(
     try:
         for gen in range(society.current_generation, target_generations):
             crash_log.log_generation_start(gen, mode)
-            result = await society.run_generation(gen)
+            result = await shutdown.run(society.run_generation(gen))
+            if result is None:
+                break
             crash_log.log_generation_end(
                 gen,
                 artifacts_created=result.artifacts_created,
@@ -742,14 +847,17 @@ async def resume_experiment(
                     society.goal.save(checkpoint_dir / "goal.json")
                 metadata["generations_completed"] = society.current_generation
                 metadata["total_tokens_used"] = society.total_tokens_used
-                (checkpoint_dir / "metadata.json").write_text(
-                    json.dumps(metadata, indent=2)
+                atomic_write_text(
+                    checkpoint_dir / "metadata.json", json.dumps(metadata, indent=2)
                 )
                 crash_log.log_checkpoint(gen)
                 print(f"    [Checkpoint saved at gen {gen + 1}]")
     except BudgetExceeded as e:
         crash_log.log_error("budget_exceeded", str(e), society.current_generation)
         print(f"\n  Budget exceeded: {e}")
+
+    if shutdown.requested:
+        shutdown.checkpoint_and_exit(crash_log)
 
     # Analyze and save
     analysis = analyze_library(society.library, society.results)
@@ -781,7 +889,7 @@ async def resume_experiment(
         "growth_rate": analysis.growth_rate,
         "potential_ratchet_failure": analysis.potential_ratchet_failure,
     }
-    (checkpoint_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+    atomic_write_text(checkpoint_dir / "metadata.json", json.dumps(metadata, indent=2))
 
     print(f"\nCheckpoint updated: {checkpoint_dir}")
 
@@ -1008,18 +1116,16 @@ def main() -> None:
 
     # Committee mode has hard requirements; fail before any tokens are spent.
     if args.groups and not args.goal and not args.resume:
-        print(
+        _exit_with_error(
             "Error: --groups requires --goal. Committee mode allocates tasks "
             "from the goal's dependency graph."
         )
-        return
     if args.groups and args.iterative:
-        print(
+        _exit_with_error(
             "Error: --groups and --iterative are mutually exclusive for now. "
             "Reconciling committee mode with the iterative retry loop is "
             "tracked separately (26Q3-HARN-12 decision gate)."
         )
-        return
 
     # Handle --list-goals
     if args.list_goals:
@@ -1039,22 +1145,19 @@ def main() -> None:
     if prompt_file:
         override_path = Path(prompt_file)
         if not override_path.exists():
-            print(f"Error: Prompt-override file not found: {override_path}")
-            return
+            _exit_with_error(f"Error: Prompt-override file not found: {override_path}")
         try:
             overrides = load_prompt_overrides(override_path)
             apply_prompt_overrides(overrides, source=str(override_path))
         except ValueError as e:
-            print(f"Error: {e}")
-            return
+            _exit_with_error(f"Error: {e}")
         print(f"Prompt overrides applied from {override_path}: {sorted(overrides)}")
 
     # Resume from checkpoint?
     if args.resume:
         checkpoint_dir = Path(args.resume)
         if not checkpoint_dir.exists():
-            print(f"Error: Checkpoint directory not found: {checkpoint_dir}")
-            return
+            _exit_with_error(f"Error: Checkpoint directory not found: {checkpoint_dir}")
 
         asyncio.run(
             resume_experiment(
@@ -1081,26 +1184,27 @@ def main() -> None:
     available = config.available_providers()
 
     if not available:
-        print("Error: No API keys configured. Add keys to .env file.")
-        print("  ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY")
-        return
+        _exit_with_error(
+            "Error: No API keys configured. Add keys to .env file.",
+            "  ANTHROPIC_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY",
+        )
 
     # Handle mixed mode
     if args.mixed:
         if len(available) < args.agents:
-            print(
-                f"Error: Mixed mode requires {args.agents} providers but only {len(available)} configured."
+            _exit_with_error(
+                f"Error: Mixed mode requires {args.agents} providers but only {len(available)} configured.",
+                f"Available providers: {', '.join(available)}",
             )
-            print(f"Available providers: {', '.join(available)}")
-            return
         provider = "mixed"
     else:
         # Determine provider
         provider = args.provider or config.default_provider
         if provider not in available:
-            print(f"Error: Provider '{provider}' not configured.")
-            print(f"Available providers: {', '.join(available)}")
-            return
+            _exit_with_error(
+                f"Error: Provider '{provider}' not configured.",
+                f"Available providers: {', '.join(available)}",
+            )
 
     # Determine output directory
     if args.output:
@@ -1116,8 +1220,7 @@ def main() -> None:
             goal = get_goal(args.goal)
             print(f"Loaded goal: {goal.name}")
         except ValueError as e:
-            print(f"Error: {e}")
-            return
+            _exit_with_error(f"Error: {e}")
 
     # Run experiment
     asyncio.run(

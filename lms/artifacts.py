@@ -6,6 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from lms.crash_log import atomic_write_text
 from lms.gates import GateResult
 from lms.lean.interface import VerificationStatus
 
@@ -441,7 +442,7 @@ class ArtifactLibrary:
             "correspondence": [c.to_dict() for c in self.correspondence],
             "total_tokens_used": self.total_tokens_used,
         }
-        path.write_text(json.dumps(data, indent=2))
+        atomic_write_text(path, json.dumps(data, indent=2))
 
     @classmethod
     def load(cls, path: Path) -> "ArtifactLibrary":

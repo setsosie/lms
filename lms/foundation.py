@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from lms.crash_log import atomic_write_text
+
 if TYPE_CHECKING:
     from lms.artifacts import Artifact
 
@@ -1504,7 +1506,7 @@ Create foundational definitions that future generations can build upon.
         lean_content += self.FOUNDATION_FOOTER
 
         # Write Lean file
-        self.path.write_text(lean_content)
+        atomic_write_text(self.path, lean_content)
         self.save_metadata(self.path.with_suffix(".json"))
 
     def save_metadata(self, metadata_path: Path) -> None:
@@ -1523,7 +1525,7 @@ Create foundational definitions that future generations can build upon.
             "seed_imports": list(self.seed_imports),
         }
         metadata_path.parent.mkdir(parents=True, exist_ok=True)
-        metadata_path.write_text(json.dumps(metadata, indent=2))
+        atomic_write_text(metadata_path, json.dumps(metadata, indent=2))
 
     @classmethod
     def load(cls, path: Path, metadata_path: Path | None = None) -> FoundationFile:

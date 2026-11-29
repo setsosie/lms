@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from lms.crash_log import atomic_write_text
+
 if TYPE_CHECKING:
     from lms.providers.base import TokenUsage
 
@@ -216,20 +218,22 @@ class TraceStore:
         """Save all traces to JSON files."""
         # Save conversations
         conversations_path = path / "conversations.json"
-        conversations_path.write_text(
+        atomic_write_text(
+            conversations_path,
             json.dumps(
                 [c.to_dict() for c in self.conversations],
                 indent=2,
-            )
+            ),
         )
 
         # Save reasoning traces
         traces_path = path / "reasoning_traces.json"
-        traces_path.write_text(
+        atomic_write_text(
+            traces_path,
             json.dumps(
                 [t.to_dict() for t in self.traces],
                 indent=2,
-            )
+            ),
         )
 
     @classmethod

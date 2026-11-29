@@ -742,3 +742,205 @@ class TestD4VerdictKeys:
             run_dir, [{"statement_key": "tag:003T", "novelty_verdict": "N4"}]
         )
         assert cvfn_report(run_dir).denominator == 1
+
+
+def gate(name, outcome):
+    """One gate sub-check as `artifacts.json` records it."""
+    return {
+        "gate": name,
+        "outcome": outcome,
+        "passed": outcome == "passed",
+        "reason": "test",
+        "detail": None,
+    }
+
+
+class TestCVFNGates:
+    """A FAILED gate keeps an artifact out of the denominator, whatever its status.
+
+    The society leaves `status` at `verified_lean` when a post-compile gate
+    fails (Lean did accept it), so status alone counted an artifact with an
+    `axiom`, or with no named declaration, as a verified statement.
+    """
+
+    def test_a_novel_artifact_that_failed_a_gate_does_not_count(self, tmp_path):
+        failed = {**D4_VERDICT, "gate_results": [gate("T4.axiom_decl", "failed")]}
+        report = cvfn_report(write_run(tmp_path / "run", [failed]))
+        assert report.verified_count == 1, "Lean did accept it"
+        assert report.gate_failed_count == 1
+        assert report.denominator == 0
+        assert report.cvfn_tokens_per_statement is None
+        assert "failed a gate:     1" in report.format()
+
+    def test_a_run_without_novelty_labels_drops_it_too(self, tmp_path):
+        bare = {
+            "id": "a1",
+            "status": "verified_lean",
+            "gate_results": [gate("T2.named_declaration", "failed")],
+        }
+        report = cvfn_report(write_run(tmp_path / "run", [bare]))
+        assert report.denominator_kind == "verified_lean_unfiltered"
+        assert report.denominator == 0
+
+    def test_inconclusive_still_counts(self, tmp_path):
+        """`T2.duplicate` is inconclusive on every run without a duplicate checker."""
+        ok = {
+            **D4_VERDICT,
+            "gate_results": [
+                gate("T4.sorry", "passed"),
+                gate("T2.duplicate", "inconclusive"),
+            ],
+        }
+        report = cvfn_report(write_run(tmp_path / "run", [ok]))
+        assert (report.denominator, report.gate_failed_count) == (1, 0)
+
+    def test_a_gate_failed_n1_is_not_queued_for_d4(self, tmp_path):
+        """D4 reviews what cleared gates 1-5 (calibration program, Phase D)."""
+        failed = {**DECISIVE_N1, "gate_results": [gate("T4.native_decide", "failed")]}
+        assert cvfn_report(write_run(tmp_path / "run", [failed])).awaiting_review == 0
+
+    def test_a_d4_sign_off_does_not_count_the_gate_failed_duplicate(self, tmp_path):
+        tagged = {**DECISIVE_N1, "stacks_tag": "003T"}
+        duplicate = {
+            **tagged,
+            "id": "a2",
+            "gate_results": [gate("T4.axiom_decl", "failed")],
+        }
+        run_dir = write_run(tmp_path / "run", [tagged, duplicate])
+        write_review_log(
+            run_dir, [{"statement_key": "tag:003T", "novelty_verdict": "N1"}]
+        )
+        assert cvfn_report(run_dir).denominator == 1
+
+
+class TestCVFNDistinctStatements:
+    """`denominator` stays an artifact count (ADR 0003); the per-statement count sits beside it."""
+
+    def test_one_d4_sign_off_counts_each_duplicate_there_and_once_here(self, tmp_path):
+        tagged = {**DECISIVE_N1, "stacks_tag": "003T"}
+        run_dir = write_run(
+            tmp_path / "run",
+            [
+                tagged,
+                {**tagged, "id": "a2"},
+                {**tagged, "id": "a3", "stacks_tag": '"003T"'},
+            ],
+        )
+        write_review_log(
+            run_dir, [{"statement_key": "tag:003T", "novelty_verdict": "N1"}]
+        )
+        report = cvfn_report(run_dir)
+        assert report.denominator == 3
+        assert report.cvfn_tokens_per_statement == 1_000 / 3
+        assert report.denominator_distinct_statements == 1
+        assert "3 (verified_novel), 1 distinct statements" in report.format()
+
+    def test_untagged_artifacts_are_told_apart_by_declaration(self, tmp_path):
+        foo = {
+            "id": "a1",
+            "status": "verified_lean",
+            "lean_code": "theorem foo : True := trivial",
+        }
+        bar = {**foo, "id": "a2", "lean_code": "theorem bar : True := trivial"}
+        report = cvfn_report(
+            write_run(tmp_path / "run", [foo, {**foo, "id": "a3"}, bar])
+        )
+        assert (report.denominator, report.denominator_distinct_statements) == (3, 2)
+
+
+AXIOM_RESPONSE = """
+<artifact>
+type: lemma
+name: add_comm_ax
+description: Addition is commutative, next to an axiom
+lean: |
+  axiom cheat : False
+  theorem add_comm_ax (a b : Nat) : a + b = b + a := Nat.add_comm a b
+references: []
+</artifact>
+"""
+
+
+class TestLedgerRecordsGates:
+    """The ledger says which statements verified, and why a gate blocked one, in every mode.
+
+    Only the iterative loop's attempts carried a Lean outcome, so a flat or
+    committee statement never read `verified`; and no attempt in any mode
+    carried a post-compile gate's failure.
+    """
+
+    async def test_a_flat_statement_reads_verified(self, tmp_path):
+        society = make_society(
+            n_agents=1,
+            responses=[ARTIFACT_RESPONSE],
+            verifier=StubLeanVerifier(),
+            tmp_path=tmp_path,
+        )
+        await society.run_generation(0)
+        assert society.ledger.per_statement()["decl:add_comm"].verified
+
+    async def test_a_committee_statement_reads_verified(self, tmp_path):
+        society = make_committee_society(tmp_path, GROUP_RESPONSES + [REVIEW_APPROVE])
+        await society.run_generation(0)
+        cost = society.ledger.per_statement()["tag:T1"]
+        assert cost.verified
+        # The gate record is not a call: attempts and tokens are untouched.
+        assert cost.attempts == 5
+        assert society.ledger.total_tokens == society.total_tokens_used
+
+    async def test_an_iterative_statement_still_reads_verified(self, tmp_path):
+        society = make_society(
+            n_agents=1,
+            responses=[ARTIFACT_RESPONSE],
+            verifier=StubLeanVerifier(),
+            tmp_path=tmp_path,
+        )
+        society.iterative_mode = True
+        await society.run_generation(0)
+        assert society.ledger.per_statement()["decl:add_comm"].verified
+
+    async def test_a_post_compile_gate_failure_reaches_the_ledger(self, tmp_path):
+        society = make_society(
+            n_agents=1,
+            responses=[AXIOM_RESPONSE],
+            verifier=StubLeanVerifier(),
+            tmp_path=tmp_path,
+        )
+        await society.run_generation(0)
+
+        assert society.ledger.gate_failure_histogram() == {"T4.axiom_decl": 1}
+        # Lean accepted it; that the gate failed is a separate fact.
+        assert society.ledger.per_statement()["decl:add_comm_ax"].verified
+        assert society.ledger.total_tokens == society.total_tokens_used
+
+        run_dir = tmp_path / "run"
+        society.save(run_dir)
+        report = cvfn_report(run_dir)
+        assert report.gate_failures == {"T4.axiom_decl": 1}
+        assert (report.verified_count, report.denominator) == (1, 0)
+
+    async def test_gate_records_survive_a_resume(self, tmp_path):
+        society = make_society(
+            n_agents=1,
+            responses=[AXIOM_RESPONSE],
+            verifier=StubLeanVerifier(),
+            tmp_path=tmp_path,
+        )
+        await society.run_generation(0)
+        run_dir = tmp_path / "run"
+        society.save(run_dir)
+
+        resumed = Society.load(
+            run_dir,
+            provider=MockProvider(ProviderConfig(api_key="test", model="test")),
+            verifier=StubLeanVerifier(),
+        )
+        assert [g.to_dict() for g in resumed.ledger.gate_records] == [
+            g.to_dict() for g in society.ledger.gate_records
+        ]
+        assert resumed.ledger.gate_failure_histogram() == {"T4.axiom_decl": 1}
+
+    def test_a_ledger_saved_before_gate_records_still_loads(self, tmp_path):
+        path = tmp_path / "attempts.json"
+        path.write_text(json.dumps({"records": []}))
+        assert CostLedger.load(path).gate_records == []

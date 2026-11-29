@@ -298,3 +298,44 @@ def test_an_unreviewed_n1_is_not_an_arm_outcome_until_d4_signs_it_off(tmp_path):
     )
     assert statement_outcomes(run) == {"tag:003T": True}
     assert arm_report("C9", [run]).distinct_statements == 1
+
+
+def gate(name, outcome):
+    """One gate sub-check as `artifacts.json` records it."""
+    return {
+        "gate": name,
+        "outcome": outcome,
+        "passed": outcome == "passed",
+        "reason": "test",
+        "detail": None,
+    }
+
+
+def test_a_statement_whose_only_artifact_failed_a_gate_is_not_cleared(tmp_path):
+    """`status` stays `verified_lean` when a gate fails; the arm must not count it."""
+    failed = novel("0013", gate_results=[gate("T4.axiom_decl", "failed")])
+    run = write_run(tmp_path / "r", [failed])
+    assert statement_outcomes(run) == {"tag:0013": False}
+
+    report = arm_report("S1", [run])
+    assert report.distinct_statements == 0
+    # cvfn_report applies the same rule, so the two denominators agree.
+    assert report.artifact_denominator == 0
+    assert report.duplicate_statements == []
+
+
+def test_a_gate_failed_copy_is_not_a_duplicate(tmp_path):
+    failed = novel(
+        "0013", id="a-dup", gate_results=[gate("T2.named_declaration", "failed")]
+    )
+    run = write_run(tmp_path / "r", [novel("0013"), failed])
+    report = arm_report("S1", [run])
+    assert (report.distinct_statements, report.artifact_denominator) == (1, 1)
+    assert report.duplicate_statements == []
+
+
+def test_an_inconclusive_gate_still_clears(tmp_path):
+    inconclusive = novel("0013", gate_results=[gate("T2.duplicate", "inconclusive")])
+    run = write_run(tmp_path / "r", [inconclusive])
+    assert statement_outcomes(run) == {"tag:0013": True}
+    assert arm_report("S1", [run]).artifact_denominator == 1

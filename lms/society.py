@@ -12,7 +12,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from lms.accounting import AttemptRecord, CostLedger, statement_key
+from lms.accounting import AttemptRecord, CostLedger, GateRecord, statement_key
 from lms.agent import (
     Agent,
     AgentResponse,
@@ -27,6 +27,7 @@ from lms.artifacts import (
     Artifact,
     ArtifactType,
 )
+from lms.crash_log import atomic_write_text
 from lms.dependency import DependencyGraph, TaskStatus
 from lms.foundation import FoundationFile, FoundationSnapshot
 from lms.gates import GateOutcome, default_gate_runner
@@ -952,6 +953,25 @@ class Society:
             return
         artifact.gate_results = await self.gate_runner.run(artifact.lean_code)
         await self._apply_novelty_gate(artifact)
+        # The one point every mode passes with the verdicts in hand. Flat and
+        # committee attempts carry no Lean outcome and no attempt in any mode
+        # sees the gates, so without this the ledger cannot say which
+        # statements verified or why one was blocked.
+        self.ledger.record_gates(
+            GateRecord(
+                statement_key=statement_key(
+                    artifact.stacks_tag, artifact.lean_code, artifact.natural_language
+                ),
+                artifact_id=artifact.id,
+                generation=artifact.generation,
+                status=artifact.status.value,
+                failed_gates=[
+                    r.gate
+                    for r in artifact.gate_results
+                    if r.outcome is GateOutcome.FAILED
+                ],
+            )
+        )
 
     async def _apply_novelty_gate(self, artifact: Artifact) -> None:
         """Stamp the N0/N1 classification onto `artifact` (Gate 4).
@@ -1957,7 +1977,9 @@ class Society:
             "artifacts_by_agent": self.artifacts_by_agent,
             "reviews_by_agent": self.reviews_by_agent,
         }
-        (output_dir / "agent_stats.json").write_text(json.dumps(stats_data, indent=2))
+        atomic_write_text(
+            output_dir / "agent_stats.json", json.dumps(stats_data, indent=2)
+        )
 
         # Save results and checkpoint data
         results_data = {
@@ -1969,7 +1991,9 @@ class Society:
                 "max_tokens": self.max_tokens,
             },
         }
-        (output_dir / "results.json").write_text(json.dumps(results_data, indent=2))
+        atomic_write_text(
+            output_dir / "results.json", json.dumps(results_data, indent=2)
+        )
 
     @classmethod
     def load(
