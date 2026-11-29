@@ -10,16 +10,23 @@ eight times.
 
 from __future__ import annotations
 
+import asyncio
+import itertools
 import json
+import random
 import sys
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
+import lms.providers.base as base
+import lms.providers.openai as openai_provider
 import lms.run
-from lms.config import Config, ProviderConfig
+from lms.config import SEED_SPACE, Config, ProviderConfig
+from lms.providers.base import Message, request_scope, scoped, scoped_seed
 from lms.providers.openai import OpenAIProvider
 from lms.society import GenerationResult, Society
 from tests.test_society import MockProvider
@@ -96,6 +103,180 @@ async def test_seeds_stay_in_range() -> None:
     for _ in range(3):
         await provider.generate([])
     assert all(0 <= s < 2**31 for s in _seeds(provider))  # type: ignore[operator]
+
+
+@pytest.mark.asyncio
+async def test_outside_a_scope_seeds_count_up_from_the_run_seed() -> None:
+    """With no request scope, a request's seed is what it always was."""
+    provider = _provider(seed=1234)
+    start = next(openai_provider._REQUESTS)
+    for _ in range(3):
+        await provider.generate([])
+    assert _seeds(provider) == [(1234 + start + k) % SEED_SPACE for k in (1, 2, 3)]
+
+
+# --- Request scopes -------------------------------------------------------------
+#
+# Agents and working groups run under `asyncio.gather`, so which one asks for
+# the process's next seed depends on whose reply came back first. Inside a
+# scope a request's seed depends on the run seed, the scope and its turn.
+
+
+@pytest.fixture
+def fresh_scopes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scope turns start at zero, as in a new process."""
+    monkeypatch.setattr(base, "_SCOPE_TURNS", defaultdict(itertools.count))
+
+
+def _jittery(seed: int, delays: random.Random) -> tuple[OpenAIProvider, list]:
+    """One provider shared by every task, whose replies take random times.
+
+    Returns the provider and, in the order requests were sent, each one's
+    prompt (the task that sent it) and seed.
+    """
+    provider = OpenAIProvider(ProviderConfig(api_key="EMPTY", model="m", seed=seed))
+    sent: list[tuple[str, int]] = []
+
+    async def _create(**kwargs: object) -> SimpleNamespace:
+        messages = kwargs["messages"]
+        sent.append((messages[0]["content"], kwargs["seed"]))  # type: ignore[index,arg-type]
+        await asyncio.sleep(delays.random() / 200)
+        return _reply()
+
+    provider.client.chat.completions.create = _create  # type: ignore[method-assign,assignment]
+    return provider, sent
+
+
+async def _agent(provider: OpenAIProvider, name: str) -> None:
+    for _ in range(4):
+        await provider.generate([Message(role="user", content=name)])
+
+
+async def _generation(
+    order: int, *, scope: bool
+) -> tuple[dict[str, list[int]], list[str]]:
+    """Three agents at once: each one's seeds, and the order they were sent in."""
+    base._SCOPE_TURNS.clear()
+    provider, sent = _jittery(seed=1234, delays=random.Random(order))
+    names = ["agent-0", "agent-1", "agent-2"]
+    if scope:
+        await asyncio.gather(*(scoped(f"g3:{n}", _agent(provider, n)) for n in names))
+    else:
+        await asyncio.gather(*(_agent(provider, n) for n in names))
+    seeds: dict[str, list[int]] = defaultdict(list)
+    for name, seed in sent:
+        seeds[name].append(seed)
+    return dict(seeds), [name for name, _ in sent]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("fresh_scopes")
+async def test_in_a_scope_seeds_do_not_depend_on_reply_order() -> None:
+    trials = [await _generation(order, scope=True) for order in range(6)]
+    orders = {tuple(sent) for _, sent in trials}
+    assert len(orders) > 1, "the replies never came back in a different order"
+    first, _ = trials[0]
+    assert all(seeds == first for seeds, _ in trials)
+    every = [s for seeds in first.values() for s in seeds]
+    assert len(set(every)) == len(every) == 12
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("fresh_scopes")
+async def test_outside_a_scope_seeds_follow_reply_order() -> None:
+    """Why scopes exist: the same run, replies reordered, samples differently.
+
+    The process count runs on between trials, so compare each agent's seeds
+    as offsets from the trial's first.
+    """
+    trials = [await _generation(order, scope=False) for order in range(6)]
+    offsets = set()
+    for seeds, _ in trials:
+        first = min(s for agent in seeds.values() for s in agent)
+        offsets.add(
+            tuple(
+                (name, tuple(s - first for s in agent))
+                for name, agent in sorted(seeds.items())
+            )
+        )
+    assert len(offsets) > 1
+
+
+@pytest.mark.usefixtures("fresh_scopes")
+def test_a_scoped_seed_is_the_same_in_every_process() -> None:
+    """sha256 of (run seed, scope, turn), not Python's per-process `hash`."""
+    with request_scope("g3:agent-2"):
+        assert [scoped_seed(1234), scoped_seed(1234)] == [1267279882, 82309316]
+
+
+@pytest.mark.usefixtures("fresh_scopes")
+def test_scoped_seeds_differ_by_scope_run_and_turn() -> None:
+    def three(run_seed: int, name: str) -> list[int | None]:
+        with request_scope(name):
+            return [scoped_seed(run_seed) for _ in range(3)]
+
+    a, b = three(1234, "g3:agent-0"), three(1234, "g3:agent-1")
+    other_run = three(99, "g3:agent-2")
+    again = three(1234, "g3:agent-0")  # a scope entered twice carries on
+    every = a + b + other_run + again
+    assert len(set(every)) == 12
+    assert all(s is not None and 0 <= s < SEED_SPACE for s in every)
+
+
+@pytest.mark.usefixtures("fresh_scopes")
+def test_scopes_nest_and_end_with_their_block() -> None:
+    assert scoped_seed(1) is None
+    with request_scope("g3:group-1") as outer:
+        with request_scope("researcher-0") as inner:
+            assert inner == "g3:group-1/researcher-0"
+        assert outer == "g3:group-1"
+    assert scoped_seed(1) is None
+
+
+@pytest.mark.asyncio
+async def test_a_scope_is_seen_only_by_its_own_task() -> None:
+    async def outside() -> int | None:
+        await asyncio.sleep(0)
+        return scoped_seed(1)
+
+    async def inside() -> int | None:
+        await asyncio.sleep(0)
+        return scoped_seed(1)
+
+    unscoped, in_scope = await asyncio.gather(outside(), scoped("g0:a", inside()))
+    assert unscoped is None and in_scope is not None
+
+
+@pytest.mark.asyncio
+async def test_scoped_returns_the_result_and_ends_the_scope_on_error() -> None:
+    async def value() -> int:
+        return 7
+
+    async def fails() -> None:
+        raise RuntimeError("boom")
+
+    assert await scoped("g0:a", value()) == 7
+    with pytest.raises(RuntimeError):
+        await scoped("g0:a", fails())
+    assert scoped_seed(1) is None
+
+
+def test_a_scope_needs_a_name() -> None:
+    with pytest.raises(ValueError):
+        with request_scope(""):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_scoped_requests_leave_the_process_count_alone() -> None:
+    """Requests outside every scope keep the seeds they would have had."""
+    provider = _provider(seed=1234)
+    start = next(openai_provider._REQUESTS)
+    with request_scope("g0:agent-0"):
+        await provider.generate([])
+        await provider.generate([])
+    await provider.generate([])
+    assert _seeds(provider)[-1] == (1234 + start + 1) % SEED_SPACE
 
 
 # --- The run --------------------------------------------------------------------
@@ -247,3 +428,45 @@ def test_a_bad_seed_in_the_environment_stops_the_run(
     monkeypatch.setenv("LMS_SEED", raw)
     with pytest.raises(SystemExit):
         _main_kwargs(tmp_path, monkeypatch, [])
+
+
+# --- The society's concurrent tasks run in their own scopes ---------------------
+
+
+class _ScopeRecorder(MockProvider):
+    """Notes the request scope of every call, replying in a shuffled order."""
+
+    def __init__(self, config: ProviderConfig, order_seed: int) -> None:
+        super().__init__(config)
+        self.scopes: list[str | None] = []
+        self._delays = random.Random(order_seed)
+
+    async def generate(self, messages, system_prompt=None, max_tokens=None):
+        self.scopes.append(base._SCOPE.get())
+        await asyncio.sleep(self._delays.random() / 100)
+        return await super().generate(messages, system_prompt, max_tokens)
+
+
+@pytest.mark.parametrize("iterative", [False, True])
+async def test_each_agent_s_requests_run_in_a_scope_of_its_own(iterative: bool) -> None:
+    from lms.lean.mock import MockLeanVerifier
+
+    provider = _ScopeRecorder(ProviderConfig("k", "m", seed=7), order_seed=1)
+    society = Society(n_agents=3, provider=provider, verifier=MockLeanVerifier())
+    society.iterative_mode = iterative
+
+    await society.run_generation(0)
+
+    mode = "iterative" if iterative else "propose"
+    assert set(provider.scopes) == {f"g0:{mode}:{a.id}" for a in society.agents}
+
+
+def test_peer_review_assignment_follows_the_run_seed() -> None:
+    def order(seed: int | None) -> list[float]:
+        provider = MockProvider(ProviderConfig("k", "m", seed=seed))
+        society = Society(n_agents=1, provider=provider)
+        return [society._review_rng(3).random() for _ in range(3)]
+
+    assert order(7) == order(7)
+    assert order(7) != order(8)
+    assert order(None) != order(None)

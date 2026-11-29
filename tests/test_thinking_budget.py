@@ -271,3 +271,20 @@ def test_a_bad_budget_stops_the_run(tmp_path, monkeypatch, flag, raw) -> None:
         _main_kwargs(
             tmp_path, monkeypatch, [f"--thinking-budget={raw}"] if flag else []
         )
+
+
+async def test_the_record_names_settings_the_provider_could_not_send(
+    tmp_path, made, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run always carries a seed; a provider whose API takes none says so."""
+
+    class Seedless(acc.MockProvider):
+        unsupported_settings = ("seed", "thinking_budget")
+
+    monkeypatch.setattr("lms.run.create_provider", lambda name, cfg: Seedless(cfg))
+    out = tmp_path / "run"
+    await lms.run.run_experiment(1, 1, "openai", out, Config(openai=SERVED), 10**6)
+    await lms.run.resume_experiment(out, 2, Config(openai=SERVED), thinking_budget=512)
+    meta = json.loads((out / "metadata.json").read_text())
+    assert meta["settings_not_sent"] == ["seed"]
+    assert meta["settings_not_sent_resume"] == ["seed", "thinking_budget"]

@@ -3,7 +3,14 @@
 from typing import Callable
 
 from lms.config import ProviderConfig
-from lms.providers.base import BaseLLMProvider, GenerationResponse, Message, TokenUsage
+from lms.providers.base import (
+    BaseLLMProvider,
+    GenerationResponse,
+    Message,
+    TokenUsage,
+    request_scope,
+    scoped,
+)
 from lms.providers.anthropic import AnthropicProvider
 from lms.providers.openai import OpenAIProvider
 from lms.providers.google import GoogleProvider
@@ -13,6 +20,8 @@ __all__ = [
     "GenerationResponse",
     "Message",
     "TokenUsage",
+    "request_scope",
+    "scoped",
     "AnthropicProvider",
     "OpenAIProvider",
     "GoogleProvider",
