@@ -10,11 +10,14 @@ A statement reads decisive N1 only if it ran all four stages and nothing matched
 so read `statements_by_stages_run` and `n1_with_decisive_stages` first. Few of
 either means a decisive count of zero is weak evidence. `max_n1_confidence_reached`
 at 0.9 is necessary for the check to fire and says no more than that. The expected
-reading is some N0, a large INCONCLUSIVE share and few N1s. It is not "all N0": a
-semantic match only ever reads INCONCLUSIVE, with the hit as evidence, so that a
-search result can't label novel work a re-derivation. `exact?` adds little to N0
-here: it tests only a file's first declaration, so a close on a file with several
-reads INCONCLUSIVE, and most of these files have several.
+reading is N0 at or near 0, a large INCONCLUSIVE share and few N1s. A semantic, name
+or Loogle match only ever reads INCONCLUSIVE, with the hit as evidence, so that a
+search result can't label novel work a re-derivation: a name says nothing about the
+statement under it. Only an `exact?` close reads N0, and it tests only a file's first
+declaration, so a close on a file with several reads INCONCLUSIVE, and most of these
+files have several. All 10 N0s at batch q1's run (2026-11-10) came from name search,
+and 9 of those 10 files have several declarations. A control N0 of 0 is therefore
+not a failure; the decisive N1 count is the check.
 
 What it cannot show: that the arc densities are right. Its statements are whole
 files, with imports, comments and every later declaration, and the arcs' are one
