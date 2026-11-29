@@ -670,6 +670,8 @@ class TestNameHitIsEvidenceNotN0:
         "stage, found",
         [
             ("name", hit("add_comm", "Mathlib.CategoryTheory.Abelian.NonPreadditive")),
+            # Name search also returns declarations whose last component differs.
+            ("name", hit("add_comm'", "Mathlib.Algebra.Group.Basic")),
             ("loogle", hit("Nat.add_comm", "Init.Data.Nat.Basic")),
         ],
     )
