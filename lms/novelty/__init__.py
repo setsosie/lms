@@ -331,13 +331,16 @@ class NoveltyClassifier:
         scored: list[tuple[float, str]] = []
         for hit in outcome.hits[:10]:
             hit_last = hit.name.split(".")[-1]
+            # A name says nothing about the statement under it: a false
+            # `add_comm` shares Mathlib's name. So a hit by name is evidence
+            # for review, below decisive, as a semantic hit is.
             if outcome.stage == "name":
-                score = 0.95 if hit_last == last else 0.85
+                score = 0.75 if hit_last == last else 0.7
             elif outcome.stage == "loogle":
                 if hit_last == last:
-                    score = 0.9
-                elif last and last.lower() in hit.name.lower():
                     score = 0.75
+                elif last and last.lower() in hit.name.lower():
+                    score = 0.7
                 else:
                     score = 0.55
             else:  # semantic
