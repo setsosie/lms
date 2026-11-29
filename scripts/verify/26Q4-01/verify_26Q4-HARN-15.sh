@@ -8,6 +8,11 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 set -e
 
-# TODO: fill in checks once the card's choice is made.
+grep -A3 "def from_lean" lms/novelty/mathlib_search.py | grep -q "parse_declaration(strip_comments(lean_code))"
+grep -q "a semantic, name or" docs/runbooks/2026-10-08-box-restore.md
+grep -q "A semantic, name" data/novelty_control/README.md
+uv run pytest tests/test_novelty.py -q
+uv run ruff check lms/novelty tests/test_novelty.py
+uv run mypy lms/
 
 echo "26Q4-HARN-15: verification passed"

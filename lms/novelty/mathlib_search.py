@@ -261,7 +261,8 @@ class StatementQuery:
 
     @classmethod
     def from_lean(cls, lean_code: str, informal: str | None = None) -> "StatementQuery":
-        _, decl_name = parse_declaration(lean_code)
+        # A docblock's prose ("theorem of Dedekind") must not supply the name.
+        _, decl_name = parse_declaration(strip_comments(lean_code))
         return cls(lean_statement=lean_code, name=decl_name, informal=informal)
 
     @property

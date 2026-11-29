@@ -58,6 +58,14 @@ def four_empty_stages() -> list[RecordedBackend]:
     return [empty_backend(s) for s in ("name", "loogle", "exact_probe", "semantic")]
 
 
+def comp_obj_closed() -> RecordedBackend:
+    """An `exact?` probe that closes THEOREM, the stage that can read N0."""
+    return RecordedBackend(
+        "exact_probe",
+        {"Functor.comp_obj": StageOutcome("exact_probe", True, closed_by="exact rfl")},
+    )
+
+
 # ---------------------------------------------------------------- parsing
 
 
@@ -151,7 +159,7 @@ class TestDiskCache:
 
 
 class TestClassifier:
-    def test_exact_name_match_is_decisive_n0(self):
+    def test_exact_name_match_is_evidence_for_review(self):
         name = RecordedBackend(
             "name",
             {
@@ -162,12 +170,11 @@ class TestClassifier:
         )
         later = empty_backend("loogle")
         result = NoveltyClassifier([name, later]).classify(THEOREM)
-        assert result.level is NoveltyLevel.N0
-        assert result.confidence >= DECISIVE_CONFIDENCE
-        assert result.decisive_stage == "name"
+        assert result.level is NoveltyLevel.INCONCLUSIVE
+        assert result.decisive_stage is None
         assert any("comp_obj" in e for e in result.evidence)
-        # Short-circuit: the later stage never ran.
-        assert later.calls == []
+        # No short-circuit: a name hit does not stop the ladder.
+        assert later.calls == ["Functor.comp_obj"]
 
     def test_exact_probe_close_is_decisive_n0(self):
         probe = RecordedBackend(
@@ -637,6 +644,56 @@ class TestSeveralDeclarations:
         assert decision.needs_human_review is True
 
 
+class TestNameHitIsEvidenceNotN0:
+    """A matching name says nothing about the statement, so it can't read N0."""
+
+    FALSE_ADD_COMM = "theorem add_comm (a b : Nat) : a + b = a := sorry"
+
+    @staticmethod
+    def classify(lean: str, stage: str, key: str, found: SearchHit):
+        stages = {
+            s: empty_backend(s) for s in ("name", "loogle", "exact_probe", "semantic")
+        }
+        stages[stage] = RecordedBackend(
+            stage, {key: StageOutcome(stage, True, hits=[found])}
+        )
+        return NoveltyClassifier(list(stages.values())).classify(lean)
+
+    def test_the_name_comes_from_source_without_comments(self):
+        lean = (
+            "/-- The\ntheorem of Dedekind. -/\n"
+            "theorem brand_new_result (p : Nat → Prop) : p 0 := sorry\n"
+        )
+        assert StatementQuery.from_lean(lean).name == "brand_new_result"
+
+    @pytest.mark.parametrize(
+        "stage, found",
+        [
+            ("name", hit("add_comm", "Mathlib.CategoryTheory.Abelian.NonPreadditive")),
+            # Name search also returns declarations whose last component differs.
+            ("name", hit("add_comm'", "Mathlib.Algebra.Group.Basic")),
+            ("loogle", hit("Nat.add_comm", "Init.Data.Nat.Basic")),
+        ],
+    )
+    def test_a_hit_on_a_false_statement_is_evidence_for_review(self, stage, found):
+        result = self.classify(self.FALSE_ADD_COMM, stage, "add_comm", found)
+        assert result.level is NoveltyLevel.INCONCLUSIVE
+        assert result.needs_review is True
+        assert any(found.name in e and found.module in e for e in result.evidence)
+        # The ladder went on: a hit no longer stops it.
+        assert "semantic" in result.stages_available
+
+    def test_a_name_hit_on_the_first_of_several_declarations_is_not_n0(self):
+        lean = (
+            "lemma aux (n : Nat) : n = n := rfl\n\n"
+            "theorem novel_main (p : Nat → Prop) : p 0 := sorry\n"
+        )
+        found = hit("aux", "Mathlib.CategoryTheory.Presentable.Directed")
+        result = self.classify(lean, "name", "aux", found)
+        assert result.level is not NoveltyLevel.N0
+        assert result.confidence < DECISIVE_CONFIDENCE
+
+
 class TestLoogleAnswers:
     """An error from Loogle is a search that did not run, not an empty one."""
 
@@ -829,16 +886,8 @@ class TestNoveltyGate:
         assert decision.needs_human_review is True
 
     def test_n0_fails_gate(self):
-        name = RecordedBackend(
-            "name",
-            {
-                "Functor.comp_obj": StageOutcome(
-                    "name", True, hits=[hit("CategoryTheory.Functor.comp_obj")]
-                )
-            },
-        )
         artifact = make_artifact(THEOREM)
-        decision = apply_novelty_gate(artifact, NoveltyClassifier([name]))
+        decision = apply_novelty_gate(artifact, NoveltyClassifier([comp_obj_closed()]))
         assert decision.counts_as_novel is False
         assert artifact.novelty_level == "N0"
         assert artifact.novelty_evidence
@@ -1106,18 +1155,10 @@ def arc_doc() -> dict:
 
 class TestMeasureDensity:
     def test_density_counts_and_review_queue(self):
-        name = RecordedBackend(
-            "name",
-            {
-                "Functor.comp_obj": StageOutcome(
-                    "name", True, hits=[hit("CategoryTheory.Functor.comp_obj")]
-                )
-            },
-        )
         stages = [
-            name,
+            empty_backend("name"),
             empty_backend("loogle"),
-            empty_backend("exact_probe"),
+            comp_obj_closed(),
             empty_backend("semantic"),
         ]
         report = measure_density(arc_doc(), NoveltyClassifier(stages, mathlib_rev="r1"))
@@ -1167,15 +1208,12 @@ class TestMeasureDensity:
         assert report["n1_with_decisive_stages"] == 0
 
     def test_stage_counts_include_statements_that_stopped_early(self):
-        name = RecordedBackend(
-            "name",
-            {
-                "Functor.comp_obj": StageOutcome(
-                    "name", True, hits=[hit("CategoryTheory.Functor.comp_obj")]
-                )
-            },
-        )
-        stages = [name, *four_empty_stages()[1:]]
+        stages = [
+            comp_obj_closed(),
+            empty_backend("name"),
+            empty_backend("loogle"),
+            empty_backend("semantic"),
+        ]
         report = measure_density(arc_doc(), NoveltyClassifier(stages))
         assert report["max_n1_confidence_reached"] == pytest.approx(0.9)
         assert report["statements_by_stages_run"] == {"1": 1, "4": 1}

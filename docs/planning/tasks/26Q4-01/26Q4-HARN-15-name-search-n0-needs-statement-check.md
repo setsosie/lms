@@ -40,7 +40,7 @@ A stubbed Loogle answer `Nat.add_comm` on that false statement reads N0 0.9.
 
 **What depends on it:**
 
-- All 10 of the control's N0s at R4 came from name search. 8 of those 10 files have several declarations. With a forecast on local probes in which no `exact?` close counts as N0 on the control, removing name N0s could leave the control with none.
+- All 10 of the control's N0s at R4 came from name search. 9 of those 10 files have several declarations (recounted 2026-11-29 with `declaration_count` from batch q1's control report; this card first said 8). With a forecast on local probes in which no `exact?` close counts as N0 on the control, removing name N0s could leave the control with none.
 - The arcs don't depend on it. Their names are labels, so name search and Loogle don't run, and all 12 of their R4 N0s came from `exact?`.
 - 9 of the 13 cases in `tests/fixtures/novelty/recorded_searches.json` read N0 through Loogle, and all 9 also accept INCONCLUSIVE, so `TestRecordedFixtures` allows the change.
 
