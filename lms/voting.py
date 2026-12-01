@@ -213,7 +213,9 @@ class VotingSystem:
         self.conflicts.append(conflict)
         return conflict
 
-    def vote_on_conflict(self, conflict_id: str, agent_id: str, candidate_idx: int) -> None:
+    def vote_on_conflict(
+        self, conflict_id: str, agent_id: str, candidate_idx: int
+    ) -> None:
         """Cast a vote on a definition conflict.
 
         Args:

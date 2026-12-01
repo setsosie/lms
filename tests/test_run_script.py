@@ -67,7 +67,17 @@ for p in $(cat "$STUB_DIR/vllm.pids" 2>/dev/null); do
   [ -z "$state" ] || [ "$state" = Z ] || echo "$p" >> "$STUB_DIR/overlap"
 done
 [ -z "${STUB_IGNORES_TERM:-}" ] || trap '' TERM
-tail -f /dev/null &
+if [ -n "${STUB_WORKER_EXIT_SECS:-}" ]; then
+  # A worker that takes this long to shut down on TERM, then says it finished.
+  ( trap 'command -p sleep "$STUB_WORKER_EXIT_SECS"; touch "$STUB_DIR/worker.exited"; exit 0' TERM
+    tail -f /dev/null &
+    echo "$!" >> "$STUB_DIR/vllm.pids"
+    touch "$STUB_DIR/worker.ready"
+    wait ) &
+  until [ -e "$STUB_DIR/worker.ready" ]; do command -p sleep 0.01; done
+else
+  tail -f /dev/null &
+fi
 echo "$$ $!" >> "$STUB_DIR/vllm.pids"
 case "${STUB_SERVE_WHEN:-always}" in
   always) touch "$STUB_DIR/serving" ;;
@@ -125,6 +135,10 @@ def box(tmp_path: Path) -> Iterator[dict[str, str]]:
         "REPO": str(repo),
         "STUB_DIR": str(tmp_path),
         "RUN_TAG": "t",
+        # A stop that waited out all of the script's 20s would spin on the no-op
+        # sleep until each ladder test timed out; a short grace keeps it to a
+        # failure of the test that times stops.
+        "STOP_GRACE": "3",
     }
     yield env
     # A stub the script failed to stop would run forever.
@@ -437,6 +451,24 @@ def test_a_worker_that_ignores_term_is_killed(box: dict[str, str]) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SERVED_BY=no-custom-ar" in result.stdout
     assert recorded(box, "overlap") == ""
+    assert survivors(box) == []
+
+
+def test_a_stop_lets_a_worker_finish_and_waits_no_longer(box: dict[str, str]) -> None:
+    """The stop waits while any process of the group still runs, and no longer.
+
+    The server process exits at once on TERM; its worker takes a moment. The
+    server process is the script's own child, so until bash reaps it, it is a
+    zombie that `kill -0` on the group still finds: a stop that waited on it
+    would take all of STOP_GRACE.
+    """
+    t0 = time.monotonic()
+    result = run(box, STUB_WORKER_EXIT_SECS="0.5", STOP_GRACE="15")
+    took = time.monotonic() - t0
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (Path(box["STUB_DIR"]) / "worker.exited").exists(), "KILL cut the worker off"
+    assert took < 8, f"the run took {took:.1f}s; its stop waited out STOP_GRACE=15"
     assert survivors(box) == []
 
 

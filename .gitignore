@@ -75,5 +75,10 @@ docs/planning/retros/
 # Keyed by statement and library rev; rebuildable, and machine-local.
 .novelty_cache/
 
-# Novelty search cache (scripts/measure_n1_density.py --cache-dir default)
-.novelty_cache/
+# Local source material: book scans, OCR, D4 sheets, upstream clones. Kept out
+# of git on purpose, and kept out of `ruff check .` / `ruff format .` with it.
+references/
+
+# Arcs that paraphrase a book chapter (Neukirch Ch. I) stay local, like the
+# scans they come from. The tracked arcs live beside them in data/ant_arcs/.
+data/ant_arcs/neukirch_ch1/

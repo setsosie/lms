@@ -165,21 +165,36 @@ class TestTraceStore:
     def test_get_breakthroughs(self):
         """Can filter to only breakthrough traces."""
         store = TraceStore()
-        store.add_trace(ReasoningTrace(
-            trace_type="reference_success",
-            agent_id="a", generation=1,
-            description="d", context="c", outcome="o",
-        ))
-        store.add_trace(ReasoningTrace(
-            trace_type="error_fix",
-            agent_id="a", generation=2,
-            description="d", context="c", outcome="o",
-        ))
-        store.add_trace(ReasoningTrace(
-            trace_type="breakthrough",
-            agent_id="a", generation=3,
-            description="d", context="c", outcome="o",
-        ))
+        store.add_trace(
+            ReasoningTrace(
+                trace_type="reference_success",
+                agent_id="a",
+                generation=1,
+                description="d",
+                context="c",
+                outcome="o",
+            )
+        )
+        store.add_trace(
+            ReasoningTrace(
+                trace_type="error_fix",
+                agent_id="a",
+                generation=2,
+                description="d",
+                context="c",
+                outcome="o",
+            )
+        )
+        store.add_trace(
+            ReasoningTrace(
+                trace_type="breakthrough",
+                agent_id="a",
+                generation=3,
+                description="d",
+                context="c",
+                outcome="o",
+            )
+        )
 
         breakthroughs = store.get_breakthroughs()
         assert len(breakthroughs) == 2  # reference_success and breakthrough
@@ -208,11 +223,16 @@ class TestTraceStore:
 
         store.add_conversation(log1)
         store.add_conversation(log2)
-        store.add_trace(ReasoningTrace(
-            trace_type="breakthrough",
-            agent_id="a", generation=0,
-            description="d", context="c", outcome="o",
-        ))
+        store.add_trace(
+            ReasoningTrace(
+                trace_type="breakthrough",
+                agent_id="a",
+                generation=0,
+                description="d",
+                context="c",
+                outcome="o",
+            )
+        )
 
         summary = store.summary()
         assert summary["total_conversations"] == 2

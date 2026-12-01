@@ -64,8 +64,11 @@ lms/
 ├── README.md           # Project overview
 ├── CLAUDE.md           # This file
 ├── lms/                # Python package (avoids mutmut issues with src/)
-├── docs/               # Documentation
-├── experiments/        # Experimental runs and results
+├── docs/               # Documentation; batch write-ups in docs/results/
+├── goals/              # Goal JSON (statements, imports, preamble, seed)
+├── data/               # ANT arcs, novelty control
+├── scripts/            # CLI tools, SLURM runbooks, card verify scripts
+├── tests/
 └── lean/               # LEAN project files
 ```
 

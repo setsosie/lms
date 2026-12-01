@@ -123,14 +123,17 @@ class TestOpenAIProvider:
         provider = OpenAIProvider(config)
 
         mock_response = mock.MagicMock()
-        mock_response.choices = [mock.MagicMock(message=mock.MagicMock(content="Hello from GPT"))]
+        mock_response.choices = [
+            mock.MagicMock(message=mock.MagicMock(content="Hello from GPT"))
+        ]
         mock_response.usage = mock.MagicMock(prompt_tokens=15, completion_tokens=25)
 
         # Mock as async method
         with mock.patch.object(
-            provider.client.chat.completions, "create",
+            provider.client.chat.completions,
+            "create",
             new_callable=mock.AsyncMock,
-            return_value=mock_response
+            return_value=mock_response,
         ) as mock_create:
             messages = [Message(role="user", content="Hi")]
             result = await provider.generate(messages)

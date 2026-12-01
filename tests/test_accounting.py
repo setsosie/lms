@@ -51,7 +51,7 @@ class MockProvider(BaseLLMProvider):
         self,
         messages: list[Message],
         system_prompt: str | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> GenerationResponse:
         if self.responses:
             content = self.responses[self.call_count % len(self.responses)]

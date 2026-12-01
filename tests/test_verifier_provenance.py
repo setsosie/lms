@@ -137,6 +137,7 @@ class TestMockCanNeverVerifyLean:
 
 
 class TestRealVerifierDeclaresLeanKind:
+    @pytest.mark.lean
     def test_real_declares_itself_real(self):
         try:
             verifier = RealLeanVerifier()

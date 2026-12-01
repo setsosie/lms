@@ -22,10 +22,11 @@ lint *ARGS:
 format *ARGS:
     uv run ruff format {{ARGS}} .
 
-# Pre-PR gate: lint + format-check + test.
+# Pre-PR gate: lint + format-check + typecheck + test. Superset of CI.
 check:
     uv run ruff check .
     uv run ruff format --check .
+    uv run mypy lms/
     uv run pytest
 
 # Install all deps (incl. dev group).
@@ -38,13 +39,17 @@ clean:
 
 # ─── Project-specific (customize freely) ────────────────────────────────────
 
-# Launch a training run.  CONFIG is a YAML path under configs/.
-train CONFIG:
-    uv run python -m lms.train --config {{CONFIG}}
+# Run an experiment. Pass the CLI's own flags, e.g. `just run --goal stacks-kernel-track-b`.
+run *ARGS:
+    uv run lms {{ARGS}}
 
-# Run evaluation on a checkpoint.
-eval CHECKPOINT:
-    uv run python -m lms.eval --checkpoint {{CHECKPOINT}}
+# CVFN report for one finished run directory.
+cvfn RUN_DIR:
+    uv run python -m lms.accounting {{RUN_DIR}}
+
+# Every ANT arc draft elaborates at the pin (needs a built lean/ project).
+check-arcs *ARGS:
+    uv run python scripts/check_arc_elaboration.py {{ARGS}}
 
 # Run all tests including slow / integration markers.
 test-all:

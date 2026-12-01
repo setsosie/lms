@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy"]
+# ///
 """Merge operators on soft prompts, on synthetic embeddings (no model, no Lean).
 
 Part A, neutral drift: no selection. Do merges keep soft tokens real-token sized
@@ -9,7 +13,8 @@ Parts B and C, toy search: a hidden target direction with noisy fitness and a
 budget of 500 evaluations. The landscape is smooth, so these show operator
 mechanics and the effect of genome size, not what Lean fitness will do.
 
-Run: uv run --no-project --with numpy python scripts/research/soft_prompt_merge_sim.py
+Run: uv run scripts/research/soft_prompt_merge_sim.py (numpy comes from the
+inline script metadata above, not the project).
 """
 
 import numpy as np

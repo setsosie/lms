@@ -42,15 +42,21 @@ jobs:
       - name: ruff check
         run: uv run ruff check .
 
-      # Scoped to the package. `mypy tests/` reports 16 pre-existing errors
-      # in 12 files; widening the scope is its own chore, not this PR's.
+      # `just check` has always run this; CI didn't, so unformatted files
+      # reached main and `just check` went red on a clean checkout.
+      - name: ruff format
+        run: uv run ruff format --check .
+
+      # Scoped to the package. `mypy tests/` still reports pre-existing
+      # errors; widening the scope is its own chore.
       - name: mypy
         run: uv run mypy lms/
 
-  # Runs in parallel with `pytest`, not inside it. The Lean-dependent modules
-  # are the only ones that skip without a toolchain (16 tests, all in these two
-  # files), and paying a toolchain install inside the fast job would slow the
-  # feedback everyone waits on. Split this way the workflow's wall clock is
+  # Runs in parallel with `pytest`, not inside it. Tests that need a toolchain
+  # carry `@pytest.mark.lean` and skip without one; this job selects them by
+  # marker, so a new Lean test can't be left out by a hardcoded file list (one
+  # in test_verifier_provenance.py was). Paying a toolchain install inside the
+  # fast job would slow the feedback everyone waits on. Split this way the workflow's wall clock is
   # unchanged -- this job just costs extra runner minutes.
   #
   # Deliberately NO Mathlib and NO `lake build`: every one of these tests
@@ -104,11 +110,8 @@ jobs:
           assert lean_available(), 'toolchain present but not usable'
           "
 
-      - name: Run the modules that need a real verifier
-        run: |
-          uv run pytest \
-            tests/test_lean_real.py tests/test_verify_namespace.py \
-            -q -rs --no-header
+      - name: Run the tests that need a real verifier
+        run: uv run pytest -m lean -q -rs --no-header
 
   pytest:
     needs: lint
@@ -133,8 +136,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      # The runner has no Lean toolchain, so the `shutil.which("lean")` guards
-      # in test_lean_real.py / test_verify_namespace.py skip those modules here.
+      # The runner has no Lean toolchain, so the `@pytest.mark.lean` tests skip
+      # here; lean-tests above runs them.
       # The Lean corpus is built by lean.yml instead.
       - name: Run tests
         run: uv run pytest -q
