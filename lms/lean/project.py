@@ -6,7 +6,13 @@ Handles project building, import tracking, and cache management to avoid
 
 import asyncio
 import hashlib
+import os
 import re
+import shutil
+import signal
+import subprocess
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 #: A Lean error at a source position, as Lake prints it (`error: F.lean:3:4: …`)
@@ -47,6 +53,116 @@ def lean_error_lines(output: str, limit: int = 20) -> list[str]:
     return shown
 
 
+def toolchain_candidates(exe: str) -> list[Path]:
+    """Elan bin locations to search, most specific first.
+
+    `ELAN_HOME` is honored by elan at runtime but is undocumented, and on a
+    cluster it routinely points somewhere other than `~/.elan` to keep
+    multi-GB toolchains off the home quota.
+    """
+    roots = []
+    elan_home = os.environ.get("ELAN_HOME")
+    if elan_home:
+        roots.append(Path(elan_home))
+    roots.append(Path.home() / ".elan")
+    return [root / "bin" / exe for root in roots]
+
+
+def find_toolchain_exe(exe: str) -> str | None:
+    """`exe` from PATH, else from an elan bin directory; None when neither has it."""
+    found = shutil.which(exe)
+    if found:
+        return found
+    for candidate in toolchain_candidates(exe):
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def find_lake() -> str:
+    """The `lake` to run, or the bare name so a missing one fails at exec time."""
+    return find_toolchain_exe("lake") or "lake"
+
+
+def verify_temp_dir(project_dir: Path | str) -> Path:
+    """Where scratch Lean files for `project_dir` go.
+
+    Deliberately OUTSIDE the library source tree. The lean_lib globs `LMS.+`,
+    so a scratch file under LMS/ becomes build input and `lake build` starts
+    compiling whatever an agent last emitted. Not the project root either,
+    which is tracked: a run killed mid-probe leaves its file behind.
+    """
+    return Path(project_dir).resolve() / ".lake" / "verify-temp"
+
+
+def _kill_group(pid: int) -> None:
+    """SIGKILL the process group `pid` leads, if anything in it is left."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+async def run_lean_process(
+    command: Sequence[str], cwd: Path | None, timeout: float
+) -> tuple[int, bytes, bytes]:
+    """Run `command` to completion; return (returncode, stdout, stderr).
+
+    The process starts in a session of its own, so its process group holds it
+    and everything it starts. `lake` runs `lean` as a child: killing `lake`
+    alone on a timeout leaves `lean` running, still holding the output pipes
+    that `proc.wait()` waits to see closed. On timeout the whole group is
+    killed and reaped before TimeoutError reaches the caller. A cancelled
+    caller kills the group too, since a process in its own session no longer
+    gets the terminal's Ctrl-C.
+
+    Raises OSError (FileNotFoundError included) when `command` cannot start.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=cwd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except TimeoutError:
+        _kill_group(proc.pid)
+        await proc.wait()
+        raise
+    except asyncio.CancelledError:
+        _kill_group(proc.pid)
+        raise
+    returncode = proc.returncode if proc.returncode is not None else -1
+    return returncode, stdout, stderr
+
+
+def run_lean_process_sync(
+    command: Sequence[str], cwd: Path | None, timeout: float
+) -> subprocess.CompletedProcess[str]:
+    """`run_lean_process` for synchronous callers, with text output.
+
+    `subprocess.run` kills only the process it started on a timeout, so a
+    timed-out `lake env lean` leaves `lean` behind; this kills the group.
+    Raises subprocess.TimeoutExpired after the kill.
+    """
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except BaseException:
+            _kill_group(proc.pid)
+            raise
+    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
 class LeanProject:
     """Manages the Lean project and ensures build consistency.
 
@@ -68,10 +184,7 @@ class LeanProject:
         # and reports `no such file or directory` — which is indistinguishable
         # in the result from a genuine proof failure.
         self.project_dir = Path(project_dir).resolve()
-        # Deliberately OUTSIDE the library source tree. The lean_lib globs
-        # `LMS.+`, so a scratch file under LMS/ becomes build input and
-        # `lake build` starts compiling whatever an agent last emitted.
-        self.temp_dir = self.project_dir / ".lake" / "verify-temp"
+        self.temp_dir = verify_temp_dir(self.project_dir)
         self.temp_dir.mkdir(parents=True, exist_ok=True)
 
         # Track imports we've seen to detect when rebuild is needed
@@ -145,15 +258,28 @@ class LeanProject:
             self._last_build_hash = None
         return success
 
-    async def build(self, clean: bool = False) -> bool:
+    #: Seconds one `lake build` (or `lake clean`) may take before it is killed.
+    #: Rebuilding the library over prebuilt Mathlib takes seconds (about 2s an
+    #: artifact, measured in batch q4); a build still going after half an hour
+    #: is compiling Mathlib itself, or hung, and an unbounded one holds the run
+    #: until walltime. Lake keeps whatever modules finished, so a later build
+    #: picks up where a killed one stopped.
+    BUILD_TIMEOUT_S: float = 1800.0
+
+    async def build(
+        self, clean: bool = False, timeout: float = BUILD_TIMEOUT_S
+    ) -> bool:
         """Run lake build in the project directory.
 
         Args:
             clean: If True, run lake clean first (slower but more thorough)
+            timeout: Seconds each lake command may take; on expiry it and its
+                children are killed and the build counts as failed
 
         Returns:
             True if build succeeded, False otherwise
         """
+        lake = find_lake()
         # A box without a Lean toolchain has no `lake` on PATH, and
         # create_subprocess_exec then raises instead of returning a status.
         # That is a failed build, not a crash worth taking the harness down:
@@ -162,29 +288,20 @@ class LeanProject:
         # PATH -- CI, and a box between provisioning and `elan default stable`.
         try:
             if clean:
-                clean_proc = await asyncio.create_subprocess_exec(
-                    "lake",
-                    "clean",
-                    cwd=self.project_dir,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
+                await run_lean_process(
+                    (lake, "clean"), cwd=self.project_dir, timeout=timeout
                 )
-                await clean_proc.communicate()
-
-            proc = await asyncio.create_subprocess_exec(
-                "lake",
-                "build",
-                cwd=self.project_dir,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+            returncode, stdout, stderr = await run_lean_process(
+                (lake, "build"), cwd=self.project_dir, timeout=timeout
             )
         except FileNotFoundError:
             print("Lake build warning: `lake` not found on PATH")
             return False
+        except TimeoutError:
+            print(f"Lake build warning: killed after {timeout:.0f}s")
+            return False
 
-        stdout, stderr = await proc.communicate()
-
-        if proc.returncode != 0:
+        if returncode != 0:
             # Log build error but don't fail - verification will catch it
             error_msg = stderr.decode("utf-8") if stderr else stdout.decode("utf-8")
             print(f"Lake build warning: {error_msg[:200]}")
@@ -194,21 +311,29 @@ class LeanProject:
             for line in lean_error_lines(output):
                 print(f"  {line}")
 
-        return proc.returncode == 0
+        return returncode == 0
 
     def get_temp_file(self, code: str) -> Path:
-        """Get a temp file path for verification.
+        """Create an empty scratch file for verifying `code`; return its path.
 
-        Uses content hash to enable caching.
+        Unique to this call: parallel agents verifying identical code at once
+        would otherwise write, compile and delete the same file. The caller
+        removes it once Lean is done with it.
 
         Args:
             code: Lean code to verify
 
         Returns:
-            Path to temp file (may or may not exist yet)
+            Path to a new, empty file under `temp_dir`
         """
+        # The hash is only there to tell files apart by eye while debugging.
         code_hash = hashlib.md5(code.encode()).hexdigest()[:8]
-        return self.temp_dir / f"verify_{code_hash}.lean"
+        self.temp_dir.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(
+            prefix=f"verify_{code_hash}_", suffix=".lean", dir=self.temp_dir
+        )
+        os.close(fd)
+        return Path(name)
 
     def cleanup_temp_files(self, max_age_hours: int = 24) -> int:
         """Clean up old temp files.

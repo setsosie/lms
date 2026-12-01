@@ -30,13 +30,13 @@ else:
     raise SystemExit('constructed a result with no provenance')
 \""
 
-check "status is derived from kind: mock->heuristic, real/mcp->lean" \
+check "status is derived from kind: mock/mcp->heuristic, real->lean" \
   "uv run python -c \"
 from lms.lean.interface import VerificationResult, VerificationStatus as S
 mk = lambda k: VerificationResult(success=True, code='x', verifier_kind=k, verifier_id=k)
 assert mk('mock').status is S.VERIFIED_HEURISTIC
 assert mk('real').status is S.VERIFIED_LEAN
-assert mk('mcp').status is S.VERIFIED_LEAN
+assert mk('mcp').status is S.VERIFIED_HEURISTIC
 bad = VerificationResult(success=False, code='x', verifier_kind='mock', verifier_id='m')
 assert bad.status is S.FAILED
 \""

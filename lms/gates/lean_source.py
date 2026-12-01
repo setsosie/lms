@@ -16,6 +16,7 @@ __all__ = [
     "LeanDeclaration",
     "TheoremSignature",
     "extract_declarations",
+    "find_sorry",
     "named_declarations",
     "parse_theorem_signature",
     "strip_comments",
@@ -86,6 +87,21 @@ def strip_comments(code: str) -> str:
             out.append(code[i])
             i += 1
     return "".join(out)
+
+
+# `admit` is Lean 4's tactic alias for `sorry`: both elaborate to `sorryAx`.
+_SORRY_RE = re.compile(r"\b(?:sorry|admit)\b")
+
+
+def find_sorry(code: str) -> str | None:
+    """The first `sorry` or `admit` outside comments, or None.
+
+    Lean compiles either with only a warning and exit code 0, so whatever reads
+    the exit code alone accepts an incomplete proof. Comments are skipped: a
+    note saying no `sorry` was needed is not one.
+    """
+    match = _SORRY_RE.search(strip_comments(code))
+    return match.group(0) if match else None
 
 
 @dataclass(frozen=True)

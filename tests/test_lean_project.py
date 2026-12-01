@@ -126,14 +126,20 @@ import Mathlib.Data.Nat.Basic
             assert path.suffix == ".lean"
             assert "verify_" in path.name
 
-    def test_get_temp_file_same_code_same_path(self):
-        """Test that same code produces same path (caching)."""
+    def test_get_temp_file_same_code_new_path(self):
+        """Each call gets its own file, even for identical code.
+
+        Two agents verifying the same code at once used to share one
+        `verify_<hash>.lean`: each wrote it, compiled it and deleted it under
+        the other. Nothing reused the file, so the hash bought no caching.
+        """
         with tempfile.TemporaryDirectory() as tmpdir:
             project = LeanProject(tmpdir)
             code = "theorem foo : True := trivial"
             path1 = project.get_temp_file(code)
             path2 = project.get_temp_file(code)
-            assert path1 == path2
+            assert path1 != path2
+            assert path1.exists() and path2.exists()
 
     def test_get_temp_file_different_code_different_path(self):
         """Test that different code produces different paths."""
@@ -193,6 +199,9 @@ class TestLeanProjectAsync:
             empty_path = Path(tmpdir) / "empty-path"
             empty_path.mkdir()
             monkeypatch.setenv("PATH", str(empty_path))
+            # `lake` is also looked for under elan's bin directories.
+            monkeypatch.setenv("ELAN_HOME", str(empty_path))
+            monkeypatch.setenv("HOME", str(empty_path))
 
             project = LeanProject(tmpdir)
             assert await project.build() is False

@@ -1,17 +1,17 @@
 """Gate 2 (T4): axiom/sorry audit.
 
-Static checks reject `sorry`, new `axiom` declarations and `native_decide` in
-the source; the post-compile check runs `#print axioms` on every named
-declaration and requires the axiom set to stay inside Lean's three standard
-axioms. Numbering per `calibration-program.md` §2, definition per
-`specs/faithfulness_protocol.md` §4 T4.
+Static checks reject `sorry` (and its alias `admit`), new `axiom` declarations
+and `native_decide` in the source; the post-compile check runs `#print axioms`
+on every named declaration and requires the axiom set to stay inside Lean's
+three standard axioms. Numbering per `calibration-program.md` §2, definition
+per `specs/faithfulness_protocol.md` §4 T4.
 """
 
 import re
 import time
 
 from lms.gates.base import GateOutcome, GateResult, LeanProbeRunner
-from lms.gates.lean_source import extract_declarations, strip_comments
+from lms.gates.lean_source import extract_declarations, find_sorry, strip_comments
 
 __all__ = ["ALLOWED_AXIOMS", "AxiomGate", "AxiomProber", "ProbeError"]
 
@@ -21,13 +21,7 @@ ALLOWED_AXIOMS: frozenset[str] = frozenset(
     {"propext", "Classical.choice", "Quot.sound"}
 )
 
-_SORRY_RE = re.compile(r"\bsorry\b")
 _NATIVE_DECIDE_RE = re.compile(r"\bnative_decide\b")
-
-# `'Foo.bar' depends on axioms: [propext, Classical.choice]`
-_AXIOMS_RE = re.compile(r"'([^']+)' depends on axioms: \[([^\]]*)\]")
-# `'Foo.bar' does not depend on any axioms`
-_NO_AXIOMS_RE = re.compile(r"'([^']+)' does not depend on any axioms")
 
 
 class ProbeError(Exception):
@@ -41,15 +35,23 @@ class AxiomProber:
         self.runner = runner
 
     async def probe(self, code: str, full_names: list[str]) -> dict[str, list[str]]:
-        """Compile `code` + `#print axioms` per name; parse the answers.
+        """Compile `code`, then `#print axioms` per name; parse the answers.
+
+        The `#print axioms` lines follow the code at top level and name each
+        declaration as Lean knows it once compiled (`runner.lean_name`): the
+        verifier compiles the candidate inside its storage namespace, and a
+        `#print` left in the candidate's own scope prints axiom names
+        shortened by its `open`s (`choice` for `Classical.choice`).
 
         Raises ProbeError when the probe fails to compile or an expected
         answer is missing — callers map that to INCONCLUSIVE.
         """
-        probe_lines = "\n".join(f"#print axioms {name}" for name in full_names)
-        probe_code = f"{code}\n\n{probe_lines}\n"
+        targets = {name: self.runner.lean_name(name) for name in full_names}
+        probe_lines = "\n".join(f"#print axioms {t}" for t in targets.values())
         try:
-            returncode, stdout, stderr = await self.runner.run(probe_code)
+            returncode, stdout, stderr = await self.runner.run(
+                code, epilogue=probe_lines
+            )
         except (TimeoutError, OSError) as exc:
             raise ProbeError(f"probe did not run: {exc}") from exc
 
@@ -58,16 +60,33 @@ class AxiomProber:
             raise ProbeError(f"probe failed to compile: {message}")
 
         found: dict[str, list[str]] = {}
-        for name, axiom_list in _AXIOMS_RE.findall(stdout):
-            axioms = [a.strip() for a in axiom_list.split(",") if a.strip()]
-            found[name] = axioms
-        for name in _NO_AXIOMS_RE.findall(stdout):
-            found[name] = []
+        for name, target in targets.items():
+            axioms = _axioms_in_output(target, stdout)
+            if axioms is not None:
+                found[name] = axioms
 
         missing = [n for n in full_names if n not in found]
         if missing:
             raise ProbeError(f"no `#print axioms` answer for {missing} in probe output")
         return found
+
+
+def _axioms_in_output(lean_name: str, output: str) -> list[str] | None:
+    """The axioms Lean's `#print axioms` reported for `lean_name`, if it did.
+
+    Matched by the exact name rather than by a generic `'...'` pattern, which
+    cannot read a primed name (`'Foo''`). A private declaration prints under
+    its mangled name, `_private.<module>.0.<name>`.
+    """
+    quoted = rf"'(?:_private\.\S*?\.0\.)?{re.escape(lean_name)}'"
+    # `'Foo.bar' depends on axioms: [propext, Classical.choice]`
+    depends = re.search(quoted + r" depends on axioms: \[([^\]]*)\]", output)
+    if depends:
+        return [a.strip() for a in depends.group(1).split(",") if a.strip()]
+    # `'Foo.bar' does not depend on any axioms`
+    if re.search(quoted + " does not depend on any axioms", output):
+        return []
+    return None
 
 
 class AxiomGate:
@@ -88,13 +107,12 @@ class AxiomGate:
         return results
 
     def _check_sorry(self, code: str) -> GateResult:
-        stripped = strip_comments(code)
-        match = _SORRY_RE.search(stripped)
-        if match:
+        token = find_sorry(code)
+        if token is not None:
             return GateResult(
                 gate="T4.sorry",
                 outcome=GateOutcome.FAILED,
-                reason="code contains `sorry` — incomplete proof",
+                reason=f"code contains `{token}` — incomplete proof",
             )
         return GateResult(
             gate="T4.sorry", outcome=GateOutcome.PASSED, reason="no `sorry`"

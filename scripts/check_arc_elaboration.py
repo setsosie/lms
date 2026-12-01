@@ -5,6 +5,8 @@ casts no vote, so the arc's N1 density silently leaves it out. This checks all o
 
     uv run python scripts/check_arc_elaboration.py [--lean-dir lean] [--only id,id] [ARC_JSON ...]
 
+With no ARC_JSON, every arc under data/ant_arcs/ is checked.
+
 Each draft goes through `ExactProbeBackend.probe_source`, the probe's own framing (its `open`/`variable`
 lines kept, auto-implicits off), with `sorry` in place of the search. Every draft sits in its own
 section of one file, so the library loads once. Exits 1 if any draft fails to elaborate.
@@ -15,17 +17,20 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from lms.lean.project import (  # noqa: E402
+    find_toolchain_exe,
+    run_lean_process_sync,
+    verify_temp_dir,
+)
 from lms.novelty.mathlib_search import ExactProbeBackend  # noqa: E402
 
-DEFAULT_ARCS = ("data/ant_arcs/core_arc.json", "data/ant_arcs/ramification_arc.json")
+ARC_DIR = Path("data/ant_arcs")
 _LOCATION = re.compile(r":(\d+):(\d+): (error|warning|info)")
 _ERROR = re.compile(r":(\d+):(\d+): error")
 
@@ -76,7 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Elaborate every ANT arc draft at the pinned library."
     )
-    parser.add_argument("arcs", nargs="*", default=list(DEFAULT_ARCS))
+    # Default: every arc on disk. A hardcoded pair meant arcs added later were
+    # never checked here, in CI or anywhere else.
+    parser.add_argument(
+        "arcs", nargs="*", default=sorted(map(str, ARC_DIR.rglob("*.json")))
+    )
     parser.add_argument("--lean-dir", default="lean")
     parser.add_argument("--only", help="comma-separated statement ids")
     args = parser.parse_args(argv)
@@ -87,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         for s in json.loads(Path(path).read_text())["statements"]
         if only is None or s["id"] in only
     ]
-    lake = shutil.which("lake")
+    lake = find_toolchain_exe("lake")
     lean_dir = Path(args.lean_dir)
     if lake is None or not (lean_dir / ".lake" / "packages" / "mathlib").is_dir():
         print(
@@ -95,13 +104,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     source, spans, skipped = build_source(statements)
+    temp_dir = verify_temp_dir(lean_dir)
+    temp_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
-        "w", suffix=".lean", dir=lean_dir, delete=False
+        "w", suffix=".lean", dir=temp_dir, delete=False
     ) as f:
         f.write(source)
         path = Path(f.name)
     try:
-        proc = subprocess.run(
+        # Kills the whole process group on a timeout, `lean` under `lake`
+        # included, where `subprocess.run` would leave `lean` running.
+        proc = run_lean_process_sync(
             [
                 lake,
                 "env",
@@ -111,8 +124,6 @@ def main(argv: list[str] | None = None) -> int:
                 str(path),
             ],
             cwd=lean_dir,
-            capture_output=True,
-            text=True,
             timeout=3600,
         )
     finally:
