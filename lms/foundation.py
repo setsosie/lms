@@ -785,12 +785,22 @@ end {FOUNDATION_NAMESPACE}
         )
         for entry in self.seed_entries:
             self._definition_names.add(entry.name)
-            if (
-                entry.entry_type in ("structure", "class")
-                and entry.name in self.CORE_CONCEPTS
-            ):
-                self._claimed_concepts.add(self.CORE_CONCEPTS[entry.name])
+            concept = self._core_concept(entry)
+            if concept:
+                self._claimed_concepts.add(concept)
         return [entry.name for entry in self.seed_entries]
+
+    @classmethod
+    def _core_concept(cls, entry: FoundationEntry) -> str | None:
+        """The core concept `entry` defines, if any.
+
+        A `class` counts as much as a `structure`: the shipped seed's
+        `Category` is a class, and an agent's `structure Cat` beside it is the
+        second, incompatible `Category` that `CORE_CONCEPTS` exists to refuse.
+        """
+        if entry.entry_type in ("structure", "class"):
+            return cls.CORE_CONCEPTS.get(entry.name)
+        return None
 
     def snapshot(self) -> FoundationSnapshot:
         """Capture the current state so a bad generation can be undone."""
@@ -811,15 +821,10 @@ end {FOUNDATION_NAMESPACE}
         """
         kept = tuple(e for e in self.entries if e.generation < generation)
         later_ids = {e.artifact_id for e in self.entries if e.generation >= generation}
-        # Same claiming rules as `set_seed` (seed) and `load` (entries).
         concepts = {
-            self.CORE_CONCEPTS[e.name]
-            for e in self.seed_entries
-            if e.entry_type in ("structure", "class") and e.name in self.CORE_CONCEPTS
-        } | {
-            self.CORE_CONCEPTS[e.name]
-            for e in kept
-            if e.entry_type == "structure" and e.name in self.CORE_CONCEPTS
+            concept
+            for e in (*self.seed_entries, *kept)
+            if (concept := self._core_concept(e))
         }
         return FoundationSnapshot(
             entries=kept,
@@ -955,30 +960,25 @@ end {FOUNDATION_NAMESPACE}
         # e.g., Foundation has "Category", artifact defines "Cat" → reject entire artifact
         # This is different from DUPLICATE definitions (same name) which are just skipped
         for entry in new_entries:
-            if entry.entry_type == "structure" and entry.name in self.CORE_CONCEPTS:
-                concept = self.CORE_CONCEPTS[entry.name]
-                if concept in self._claimed_concepts:
-                    # Check if it's a true conflict (different name) or just a duplicate (same name)
-                    # Find existing structure name for this concept
-                    existing_name = None
-                    for existing in self.entries:
-                        if (
-                            existing.entry_type == "structure"
-                            and existing.name in self.CORE_CONCEPTS
-                            and self.CORE_CONCEPTS[existing.name] == concept
-                        ):
-                            existing_name = existing.name
-                            break
+            concept = self._core_concept(entry)
+            if concept is not None and concept in self._claimed_concepts:
+                # Check if it's a true conflict (different name) or just a duplicate (same name)
+                # Find the existing definition of this concept, the seed's included
+                existing_name = None
+                for existing in (*self.seed_entries, *self.entries):
+                    if self._core_concept(existing) == concept:
+                        existing_name = existing.name
+                        break
 
-                    if existing_name and existing_name != entry.name:
-                        # TRUE CONFLICT: Different names for same concept (e.g., Category vs Cat)
-                        # Reject entire artifact to avoid incompatible definitions
-                        return self._refuse(
-                            artifact.id,
-                            f"it declares `{entry.name}`, but the foundation "
-                            f"already has `{existing_name}` for that concept",
-                        )
-                    # If same name, the check below refuses it
+                if existing_name and existing_name != entry.name:
+                    # TRUE CONFLICT: Different names for same concept (e.g., Category vs Cat)
+                    # Reject entire artifact to avoid incompatible definitions
+                    return self._refuse(
+                        artifact.id,
+                        f"it declares `{entry.name}`, but the foundation "
+                        f"already has `{existing_name}` for that concept",
+                    )
+                # If same name, the check below refuses it
 
         # A name that already exists refuses the whole artifact, because its other
         # entries were verified against its own declaration.
@@ -1010,8 +1010,9 @@ end {FOUNDATION_NAMESPACE}
 
     def _admit(self, entry: FoundationEntry) -> None:
         """Record the name and any core concept that `entry` claims."""
-        if entry.entry_type == "structure" and entry.name in self.CORE_CONCEPTS:
-            self._claimed_concepts.add(self.CORE_CONCEPTS[entry.name])
+        concept = self._core_concept(entry)
+        if concept:
+            self._claimed_concepts.add(concept)
         self._definition_names.add(entry.name)
 
     def holds(self, artifact_id: str) -> bool:
@@ -1553,8 +1554,9 @@ Create foundational definitions that future generations can build upon.
             foundation._definition_names = {e.name for e in foundation.entries}
             # Rebuild claimed concepts from loaded entries
             for entry in foundation.entries:
-                if entry.entry_type == "structure" and entry.name in cls.CORE_CONCEPTS:
-                    foundation._claimed_concepts.add(cls.CORE_CONCEPTS[entry.name])
+                concept = cls._core_concept(entry)
+                if concept:
+                    foundation._claimed_concepts.add(concept)
             # Reinstall the seed last: it claims its own names on top of the
             # rebuilt sets, so a resumed run protects the axiom layer exactly
             # as the original run did. A seed may be imports alone.

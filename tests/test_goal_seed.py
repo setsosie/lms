@@ -82,6 +82,13 @@ def test_the_category_chapter_keeps_its_from_scratch_seed() -> None:
     assert "class Category" in _society(goal).seed_source
 
 
+def test_the_from_scratch_chapter_starts_bare() -> None:
+    """Its first tag asks agents to define `Category`; a seed would already have one."""
+    goal = get_goal("stacks-ch4-scratch")
+    assert goal.seed == ""
+    assert _society(goal).seed_source == ""
+
+
 @pytest.mark.parametrize("name", KERNEL_GOALS)
 def test_the_extractor_writes_the_bare_seed(name: str) -> None:
     """Regenerating the files from the Stacks sources must not drop the key."""

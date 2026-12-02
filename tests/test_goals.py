@@ -348,6 +348,28 @@ import Mathlib.Data.Set.Basic
         valid, error = goal.validate_code(code)
         assert valid is True
 
+    def test_from_scratch_goal_accepts_the_foundation(self):
+        """Every agent is told to reuse verified work through `import LMS.Foundation`."""
+        goal = get_goal("stacks-ch4-scratch")
+        code = """
+import LMS.Foundation
+import Mathlib.Tactic.Common
+"""
+        valid, error = goal.validate_code(code)
+        assert valid is True, error
+
+    def test_every_module_on_an_import_line_is_checked(self):
+        code = "import Mathlib.Logic.Basic Mathlib.CategoryTheory.Yoneda\n"
+        valid, error = validate_imports(code, forbidden=["Mathlib.CategoryTheory"])
+        assert valid is False
+        assert "Mathlib.CategoryTheory.Yoneda" in error
+
+    def test_an_import_in_a_block_comment_is_still_checked(self):
+        """The verifier hoists the line out of the comment, so Lean imports it."""
+        code = "/-\nimport Mathlib.CategoryTheory.Yoneda\n-/\ndef x : Nat := 1\n"
+        valid, _ = validate_imports(code, forbidden=["Mathlib.CategoryTheory"])
+        assert valid is False
+
     def test_from_scratch_goal_rejects_opposite_import(self):
         """Test from-scratch goal rejects Mathlib.Data.Opposite import."""
         goal = get_goal("stacks-ch4-scratch")

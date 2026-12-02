@@ -59,14 +59,16 @@ class Textbook:
             title: Descriptive title - what would help future agents find this?
             entry_type: Type of entry ("insight", "error", "strategy", "success", "writeup")
         """
-        self.entries.append(TextbookEntry(
-            content=content,
-            author=author,
-            generation=generation,
-            topics=topics or [],
-            title=title,
-            entry_type=entry_type,
-        ))
+        self.entries.append(
+            TextbookEntry(
+                content=content,
+                author=author,
+                generation=generation,
+                topics=topics or [],
+                title=title,
+                entry_type=entry_type,
+            )
+        )
 
     def search(self, query: str, max_results: int = 5) -> list[TextbookEntry]:
         """Search for relevant entries by keyword.
@@ -112,7 +114,9 @@ class Textbook:
             for e in sorted(entries, key=lambda e: -e.generation)
         ]
 
-    def get_for_context(self, tags: list[str] | None = None, max_tokens: int = 800) -> str:
+    def get_for_context(
+        self, tags: list[str] | None = None, max_tokens: int = 800
+    ) -> str:
         """Get relevant textbook entries for prompt context.
 
         Shows titles first so agents can identify relevant entries,
@@ -137,7 +141,9 @@ class Textbook:
 
         # Also include recent successes
         successes = [e for e in self.entries if e.entry_type == "success"]
-        recent_successes = sorted(successes, key=lambda e: e.generation, reverse=True)[:2]
+        recent_successes = sorted(successes, key=lambda e: e.generation, reverse=True)[
+            :2
+        ]
         for entry in recent_successes:
             if entry not in relevant:
                 relevant.append(entry)
@@ -170,8 +176,11 @@ class Textbook:
         for entry in relevant:
             title_part = f"**{entry.title}**\n" if entry.title else ""
             entry_text = f"\n- [{entry.author}, gen {entry.generation}] {title_part}{entry.content}"
+            # Skip, don't stop: one entry too long for what's left (a group's
+            # whole transcript) would otherwise keep every shorter one behind
+            # it out of the context.
             if char_count + len(entry_text) > max_chars:
-                break
+                continue
             lines.append(entry_text)
             char_count += len(entry_text)
 

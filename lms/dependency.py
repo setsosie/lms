@@ -19,6 +19,18 @@ if TYPE_CHECKING:
     from lms.goals import Goal
 
 
+def section_order(section: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort key putting `"4.10"` after `"4.2"`: numeric parts compare as numbers.
+
+    As strings, `"4.10" < "4.2"`, which made section 4.10 a dependency of 4.2.
+    A part that isn't a number sorts after the numbers, by its text.
+    """
+    return tuple(
+        (0, int(part)) if part.isascii() and part.isdigit() else (1, part)
+        for part in section.split(".")
+    )
+
+
 class TaskStatus(Enum):
     """Status of a task in the dependency graph."""
 
@@ -262,8 +274,7 @@ class DependencyGraph:
 
         for chapter in sorted_chapters:
             nodes = by_chapter[chapter]
-            # Sort by section string (works for "4.1", "4.2", etc.)
-            sorted_nodes = sorted(nodes, key=lambda n: n.section)
+            sorted_nodes = sorted(nodes, key=lambda n: section_order(n.section))
 
             for i, node in enumerate(sorted_nodes):
                 # Reset requires and unlocks for fresh inference
@@ -283,7 +294,9 @@ class DependencyGraph:
                 prev_chapter = max(c for c in sorted_chapters if c < chapter)
                 prev_chapter_nodes = by_chapter.get(prev_chapter, [])
                 if prev_chapter_nodes:
-                    last_prev = sorted(prev_chapter_nodes, key=lambda n: n.section)[-1]
+                    last_prev = sorted(
+                        prev_chapter_nodes, key=lambda n: section_order(n.section)
+                    )[-1]
                     first_curr = sorted_nodes[0]
                     if last_prev.tag not in first_curr.requires:
                         first_curr.requires.append(last_prev.tag)

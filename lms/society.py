@@ -122,8 +122,15 @@ def tag_name_matches(tag_name: str, lean_code: str) -> bool:
     Transformation" and `comp_cartesian` matches "lemma composition cartesian".
     A verified artifact that matches nothing still compiled and may be useful,
     but it is not evidence the tag's statement exists.
+
+    A name left with no words after the drops (`Lemma 4.2.1`) has nothing to
+    match against, like a tag with no known name, and closes as that one
+    does. Read as "no pair matches", it could never close, and every tag
+    that requires it would stay locked for the rest of the run.
     """
     tag_words = _tag_words(tag_name)
+    if not tag_words:
+        return True
     return any(
         _words_match(t, a) for t in tag_words for a in _declared_words(lean_code)
     )
@@ -1113,13 +1120,51 @@ class Society:
 
         The single funnel for every verification in the class, so the standard,
         iterative and committee paths cannot drift on what they will accept.
+
+        Two failures Lean reports without naming the fix are named here. An
+        import of a module the project's packages don't have is refused before
+        Lean runs, with the nearest real module names; only a module certainly
+        absent is (see `ModuleResolver`). When Lean fails on code using
+        Mathlib's scoped category notation without `open CategoryTheory`, a
+        line saying so follows Lean's own error.
         """
+        from dataclasses import replace
+
+        from lms.lean.imports import missing_import_error, scoped_notation_hint
+        from lms.lean.interface import LEAN_GRADE_KINDS
+
         blocked = self._content_violation(code)
         if blocked is not None:
             return self._rejected(code, blocked)
         if self.verifier is None:
             return self._rejected(code, "No verifier configured")
-        return await self.verifier.verify(code)
+
+        def allows(module: str) -> bool:
+            """Whether the goal's import policy accepts `module`."""
+            return self.goal is None or self.goal.validate_code(f"import {module}")[0]
+
+        project = getattr(self.verifier, "project", None)
+        project_dir = getattr(project, "project_dir", None)
+        if isinstance(project_dir, Path):
+            missing = missing_import_error(code, project_dir, permitted=allows)
+            if missing is not None:
+                return self._rejected(code, missing)
+        result = await self.verifier.verify(code)
+        if result.success or result.verifier_kind not in LEAN_GRADE_KINDS:
+            return result
+        foundation = [self.foundation.seed_source]
+        foundation.extend(entry.lean_code for entry in self.foundation.entries)
+        hint = scoped_notation_hint(
+            code,
+            foundation_source="\n".join(foundation),
+            # Under a goal that forbids it, the notation can only be the
+            # foundation's, and `open CategoryTheory` would name nothing.
+            category_theory_importable=allows("Mathlib.CategoryTheory.Category.Basic"),
+        )
+        if hint is None:
+            return result
+        error = f"{result.error}\n{hint}" if result.error else hint
+        return replace(result, error=error)
 
     def _rejected(self, code: str, error: str) -> VerificationResult:
         """A failure decided before the verifier ran (e.g. import restrictions).
