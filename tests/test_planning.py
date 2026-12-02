@@ -3,6 +3,7 @@
 import pytest
 
 from lms.dependency import DependencyGraph, DependencyNode, TaskStatus
+from lms.prompts import get_prompt
 from lms.providers.base import GenerationResponse, TokenUsage
 from lms.planning import (
     Vote,
@@ -12,9 +13,10 @@ from lms.planning import (
     PlanningSession,
     PlanningPanel,
     create_default_assignments,
-    PLANNING_CHAIR_SYSTEM_PROMPT,
-    PLANNING_MEMBER_SYSTEM_PROMPT,
 )
+
+PLANNING_CHAIR_SYSTEM_PROMPT = get_prompt("planning_chair_system").content
+PLANNING_MEMBER_SYSTEM_PROMPT = get_prompt("planning_member_system").content
 
 
 class TestVote:

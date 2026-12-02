@@ -180,6 +180,23 @@ class Goal:
 
     def to_prompt_context(self) -> str:
         """Generate context string for agent prompts."""
+        lines = [self.header_context(), "", "## Definitions to Formalize:"]
+
+        for defn in self.definitions:
+            status = "[DONE]" if defn.formalized else "[TODO]"
+            lines.append(f"\n### {status} {defn.section}: {defn.name} (Tag {defn.tag})")
+            lines.append(defn.content)
+
+        return "\n".join(lines)
+
+    def header_context(self) -> str:
+        """The goal without its statements: name, source, description,
+        progress, import policy and required preamble.
+
+        The opening of `to_prompt_context`, for prompts that carry their own
+        statement (a committee's task, a reviewer's artifact) but must be told
+        the same things about the goal that flat agents are.
+        """
         lines = [
             f"# Current Goal: {self.name}",
             f"Source: {self.source}",
@@ -206,14 +223,6 @@ class Goal:
             lines.append("```lean")
             lines.append(self.preamble)
             lines.append("```")
-
-        lines.append("")
-        lines.append("## Definitions to Formalize:")
-
-        for defn in self.definitions:
-            status = "[DONE]" if defn.formalized else "[TODO]"
-            lines.append(f"\n### {status} {defn.section}: {defn.name} (Tag {defn.tag})")
-            lines.append(defn.content)
 
         return "\n".join(lines)
 

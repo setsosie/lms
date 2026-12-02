@@ -28,8 +28,8 @@ check "FoundationFile.get_preamble" \
   "uv run python -c 'from lms.foundation import FoundationFile; FoundationFile.get_preamble'"
 check "FoundationFile.NAMESPACE" \
   "uv run python -c 'from lms.foundation import FoundationFile; FoundationFile.NAMESPACE'"
-check "agent_system_goal resolves to v2.6.0" \
-  "uv run python -c 'from lms.prompts import get_all_versions; assert get_all_versions()[\"agent_system_goal\"] == \"2.6.0\"'"
+check "agent_system_goal resolves to v2.7.0" \
+  "uv run python -c 'from lms.prompts import get_all_versions; assert get_all_versions()[\"agent_system_goal\"] == \"2.7.0\"'"
 check "test module is present" "test -f $TESTS"
 
 section "2. Behaviour (tests/test_foundation_namespace.py)"

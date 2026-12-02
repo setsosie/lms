@@ -45,9 +45,9 @@ REPAIR_ATTEMPTS="${REPAIR_ATTEMPTS:-2}"  # committee mode only
 # 1 = pass --reset-each-generation: the foundation goes back to its seed before
 # every generation after the first (ADR 0003's R9 arm). 0 or 1, nothing else.
 RESET_EACH_GENERATION="${RESET_EACH_GENERATION:-0}"
-# Token budget for the whole run (--max-tokens); empty = no limit. The harness
-# checks it when a generation starts, so a run stops at the first generation
-# boundary past the budget, not at the exact token.
+# Token budget for the whole run (--max-tokens); empty = no limit. Checked
+# before every model call, so a generation stops issuing calls once the budget
+# is spent; calls already in flight finish, so a run can end a little past it.
 MAX_TOKENS="${MAX_TOKENS:-}"
 RUN_TAG="${RUN_TAG:-slurm_${SLURM_JOB_ID:-manual}}"
 # 1 = continue experiments/$RUN_TAG from its checkpoint, to GENERATIONS total.

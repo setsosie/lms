@@ -18,6 +18,7 @@ from lms.agent import (
     AgentResponse,
     IterativeResponse,
     ReviewResult,
+    TokenBudget,
     _clean_lean_code,
 )
 from lms.artifacts import (
@@ -136,6 +137,18 @@ def tag_name_matches(tag_name: str, lean_code: str) -> bool:
     )
 
 
+def _committee_artifact_type(raw: str | None) -> ArtifactType:
+    """The scribe's `type:`, or a definition when it names no artifact type.
+
+    `ArtifactType("structure")` raises, and the scribe's word went straight
+    into it, so one unexpected word ended the whole generation.
+    """
+    try:
+        return ArtifactType(raw or "definition")
+    except ValueError:
+        return ArtifactType.DEFINITION
+
+
 class BudgetExceeded(Exception):
     """Raised when token budget is exceeded."""
 
@@ -164,6 +177,8 @@ class GenerationResult:
         reviews_approved: Artifacts approved by peer review
         reviews_rejected: Artifacts rejected by peer review
         reviews_modified: Artifacts modified during peer review
+        budget_stopped: The run's token cap was reached during this
+            generation and at least one LLM call was not issued because of it
     """
 
     generation: int
@@ -179,6 +194,7 @@ class GenerationResult:
     reviews_approved: int = 0
     reviews_rejected: int = 0
     reviews_modified: int = 0
+    budget_stopped: bool = False
 
 
 class Society:
@@ -646,6 +662,17 @@ class Society:
                 generation_tokens,
             )
 
+        budget = self._generation_budget()
+        # Every proposal enters the library exactly once. Its references are
+        # settled from its final code (after any reviewer MODIFY) as it does,
+        # and the generation's reference counts are taken from those.
+        admitted: list[Artifact] = []
+
+        def admit(artifact: Artifact) -> None:
+            self._settle_references(artifact)
+            self.library.add(artifact)
+            admitted.append(artifact)
+
         # ===== PHASE 1: PROPOSE (parallel) =====
         async def timed_propose(agent: Agent) -> tuple[AgentResponse, float]:
             start = time.monotonic()
@@ -690,18 +717,12 @@ class Society:
                 artifacts_created += 1
                 self.artifacts_by_agent[agent.id]["created"] += 1
 
-                if artifact.references:
-                    artifacts_referenced += 1
-                    self.artifacts_by_agent[agent.id]["referenced"] += 1
-                else:
-                    fresh_creations += 1
-
                 # Only queue artifacts with LEAN code for review
                 if artifact.lean_code and self.verifier:
                     review_queue.add(artifact)
                 else:
                     # No code to verify, add directly to library
-                    self.library.add(artifact)
+                    admit(artifact)
 
         # ===== PHASE 2: REVIEW (parallel) =====
         if self.use_peer_review and review_queue.pending:
@@ -726,18 +747,25 @@ class Society:
                 pending = review_queue.get_for_review(exclude_agent=agent.id)
                 if pending:
                     review_assignments.append((agent, pending))
-                    review_tasks.append(self._timed_review(agent, pending))
+                    review_tasks.append(self._timed_review(agent, pending, budget))
 
             # Run reviews in parallel
             if review_tasks:
-                review_results: list[tuple[ReviewResult, float]] = await asyncio.gather(
-                    *review_tasks
-                )
+                review_results: list[
+                    tuple[ReviewResult | None, float]
+                ] = await asyncio.gather(*review_tasks)
 
                 # Process review results
                 for (agent, pending), (review_result, review_elapsed) in zip(
                     review_assignments, review_results
                 ):
+                    if review_result is None:
+                        # The token cap stopped this review: it goes on to
+                        # verification unreviewed, like an item no reviewer
+                        # could be assigned.
+                        pending.review_approved = True
+                        review_queue.reviewed.append(pending)
+                        continue
                     reviews_total += 1
                     self.reviews_by_agent[agent.id]["given"] += 1
 
@@ -830,7 +858,7 @@ class Society:
                         pending.artifact.verification_error = (
                             f"Import restriction violated: {error}"
                         )
-                        self.library.add(pending.artifact)
+                        admit(pending.artifact)
                         continue
 
                 verify_tasks.append(self._verify_admissible(code))
@@ -902,7 +930,7 @@ class Society:
                         )
 
                 # Add to library
-                self.library.add(artifact)
+                admit(artifact)
 
                 # Update reference tracking
                 for ref_id in artifact.references:
@@ -924,8 +952,9 @@ class Society:
             artifact.verification_error = (
                 f"Rejected by {pending.reviewed_by}: {pending.review_notes}"
             )
-            self.library.add(artifact)
+            admit(artifact)
 
+        artifacts_referenced, fresh_creations = self._tally_references(admitted)
         self.current_generation = generation + 1
 
         result = GenerationResult(
@@ -939,6 +968,7 @@ class Society:
             reviews_approved=reviews_approved,
             reviews_rejected=reviews_rejected,
             reviews_modified=reviews_modified,
+            budget_stopped=self._report_budget_stop(budget, generation),
         )
         self.results.append(result)
         return result
@@ -1196,12 +1226,106 @@ class Society:
         }
 
     async def _timed_review(
-        self, agent: Agent, pending: PendingReview
-    ) -> tuple[ReviewResult, float]:
-        """Run one review and measure its wall-clock."""
+        self, agent: Agent, pending: PendingReview, budget: TokenBudget | None = None
+    ) -> tuple[ReviewResult | None, float]:
+        """Run one review and measure its wall-clock.
+
+        The reviewer gets the goal's header and the goal's own text of the
+        statement the artifact claims, in every mode. Returns no result when
+        the token cap stopped the review before it was asked for.
+        """
+        if budget is not None and not budget.allow():
+            return None, 0.0
         start = time.monotonic()
-        result = await agent.review(pending, trace_store=self.trace_store)
+        result = await agent.review(
+            pending,
+            trace_store=self.trace_store,
+            goal_context=self._goal_header(),
+            source_statement=self._statement_for_review(pending.artifact.stacks_tag),
+        )
+        if budget is not None:
+            budget.charge(result.tokens_used)
         return result, time.monotonic() - start
+
+    def _generation_budget(self) -> TokenBudget:
+        """The cap every call in one generation is checked against.
+
+        A cap of 0 is no cap, as it is for the check between generations.
+        """
+        return TokenBudget(limit=self.max_tokens or None, used=self.total_tokens_used)
+
+    def _report_budget_stop(self, budget: TokenBudget, generation: int) -> bool:
+        """Log a generation the cap cut short; True if it was."""
+        if not budget.refused:
+            return False
+        print(
+            f"  [budget] token cap reached during generation {generation} "
+            f"({budget.used:,}/{budget.limit or 0:,}); {budget.refused} LLM "
+            f"call{'' if budget.refused == 1 else 's'} not issued"
+        )
+        return True
+
+    def _goal_header(self) -> str:
+        """The goal as flat and iterative agents see it, minus its statements.
+
+        Name, source, description, progress, import policy and required
+        preamble: the same `Goal.header_context` that opens agents'
+        `Goal.to_prompt_context`, so committees, reviewers and agents cannot
+        be told different things about the goal.
+        Committee agents used to get none of it: in batch q5 no committee
+        agent saw the Track B preamble naming Mathlib's fibred-category API.
+        """
+        if self.goal is None:
+            return ""
+        return self.goal.header_context()
+
+    def _statement_for_review(self, tag: str | None) -> str:
+        """The goal's text of the statement tagged `tag`, for its reviewer."""
+        if self.goal is None or not tag:
+            return "Not available: the artifact names no goal statement."
+        normalized = tag.strip("\"'")
+        for defn in self.goal.definitions:
+            if defn.tag == normalized:
+                return f"{defn.tag}: {defn.name}\n\n{defn.content}"
+        return f"Not available: the goal has no statement tagged {tag!r}."
+
+    def _settle_references(self, artifact: Artifact) -> None:
+        """Add the foundation entries the artifact's code uses to its references.
+
+        Reuse is the ratchet measure, so every mode records it the same way:
+        what the code uses, whatever the author cited. Self-report only ever
+        adds to what the code shows.
+        """
+        derived = self._derive_references(
+            artifact.lean_code or "", generation=artifact.generation
+        )
+        merged = (set(artifact.references) | derived) - {artifact.id}
+        artifact.references = sorted(merged)
+
+    def _tally_references(self, artifacts: list[Artifact]) -> tuple[int, int]:
+        """(referencing, fresh) over artifacts with settled references.
+
+        Each referencing artifact is also credited to its creator's
+        per-agent stats, where it has them.
+        """
+        referencing = 0
+        for artifact in artifacts:
+            if artifact.references:
+                referencing += 1
+                stats = self.artifacts_by_agent.get(artifact.created_by)
+                if stats is not None:
+                    stats["referenced"] += 1
+        return referencing, len(artifacts) - referencing
+
+    def _committee_provider(self, seat: int) -> BaseLLMProvider:
+        """The provider for one committee seat: 0 is the planning panel and
+        group `k` (1-based, in assignment order) is seat `k`.
+
+        A mixed society gives agent `i` provider `i`. Committee seats map onto
+        the same list the same way, instead of every seat running on the
+        first provider. With one provider every seat gets it.
+        """
+        return self.providers[seat % len(self.providers)]
 
     def _ledger_propose_response(
         self,
@@ -1282,6 +1406,7 @@ class Society:
             return await self._verify_admissible(code)
 
         # Run all agents in parallel with iterative proposals
+        budget = self._generation_budget()
         iterative_tasks = [
             agent.propose_iterative(
                 library=self.library,
@@ -1292,6 +1417,7 @@ class Society:
                 foundation=self.foundation,
                 ledger=self.ledger,
                 trace_store=self.trace_store,
+                budget=budget,
             )
             for agent in self.agents
         ]
@@ -1327,6 +1453,7 @@ class Society:
                 artifacts_created += 1
                 self.artifacts_by_agent[agent.id]["created"] += 1
 
+                self._settle_references(artifact)
                 if artifact.references:
                     artifacts_referenced += 1
                     self.artifacts_by_agent[agent.id]["referenced"] += 1
@@ -1419,6 +1546,7 @@ class Society:
             reviews_approved=0,
             reviews_rejected=0,
             reviews_modified=0,
+            budget_stopped=self._report_budget_stop(budget, generation),
         )
         self.results.append(result)
         return result
@@ -1475,8 +1603,6 @@ class Society:
         # Initialize counters
         artifacts_created = 0
         artifacts_verified = 0
-        artifacts_referenced = 0
-        fresh_creations = 0
         generation_tokens = 0
         reviews_total = 0
         reviews_approved = 0
@@ -1485,17 +1611,23 @@ class Society:
 
         # Get Foundation summary for context
         foundation_summary = self._get_foundation_summary()
+        goal_header = self._goal_header()
+        budget = self._generation_budget()
+        # Every artifact built this generation, its references settled.
+        built: list[Artifact] = []
 
         # ===== PHASE 1: PLANNING =====
         if self.use_planning_panel:
             panel = PlanningPanel(
-                provider=self.provider,
+                provider=self._committee_provider(0),
                 graph=self.dependency_graph,
                 textbook=self.textbook,
                 foundation_summary=foundation_summary,
                 n_groups=self.n_working_groups,
                 ledger=self.ledger,
                 trace_store=self.trace_store,
+                goal_context=goal_header,
+                budget=budget,
             )
             assignments = await panel.run_session(generation)
             # Panel spend used to be dropped on the floor: not in the ledger,
@@ -1516,6 +1648,7 @@ class Society:
                 artifacts_referenced=0,
                 fresh_creations=0,
                 tokens_used=generation_tokens,
+                budget_stopped=self._report_budget_stop(budget, generation),
             )
             self.results.append(result)
             return result
@@ -1528,7 +1661,7 @@ class Society:
 
         # ===== PHASE 2: WORKING GROUPS (parallel) =====
         groups = []
-        for assignment in assignments:
+        for seat, assignment in enumerate(assignments, start=1):
             task_content = self._get_task_content(assignment.task_tag)
             config = WorkingGroupConfig(
                 group_id=assignment.group_id,
@@ -1541,11 +1674,13 @@ class Society:
             )
             group = WorkingGroup(
                 config=config,
-                provider=self.provider,
+                provider=self._committee_provider(seat),
                 foundation_summary=foundation_summary,
                 ledger=self.ledger,
                 generation=generation,
                 trace_store=self.trace_store,
+                goal_context=goal_header,
+                budget=budget,
             )
             groups.append(group)
 
@@ -1568,8 +1703,6 @@ class Society:
                 )
                 continue
 
-            artifacts_created += 1
-
             # Extract lean code from group result. The scribe's payload can
             # carry a YAML block-scalar header and per-line indentation (the
             # HARN-02 leak, seen again on the 2026-08-19 smoke: code starting
@@ -1582,6 +1715,9 @@ class Society:
                     group.config.task_tag, TaskStatus.AVAILABLE
                 )
                 continue
+            # Counted only once there is an artifact: a session that produced
+            # no code adds nothing to the library.
+            artifacts_created += 1
 
             # Create artifact
             artifact_name = group_result.get("name", f"group_{group.config.group_id}")
@@ -1590,7 +1726,7 @@ class Society:
             )
             artifact = Artifact(
                 id=artifact_id,
-                type=ArtifactType(group_result.get("type", "definition")),
+                type=_committee_artifact_type(group_result.get("type")),
                 natural_language=group_result.get(
                     "description", group.config.task_name
                 ),
@@ -1629,9 +1765,11 @@ class Society:
             reviewers = [
                 self.agents[i % len(self.agents)] for i in range(len(pending_reviews))
             ]
-            review_results: list[tuple[ReviewResult, float]] = await asyncio.gather(
+            review_results: list[
+                tuple[ReviewResult | None, float]
+            ] = await asyncio.gather(
                 *[
-                    self._timed_review(reviewer, pending)
+                    self._timed_review(reviewer, pending, budget)
                     for reviewer, (pending, _) in zip(reviewers, pending_reviews)
                 ]
             )
@@ -1640,6 +1778,11 @@ class Society:
             for (pending, group), reviewer, (review, review_elapsed) in zip(
                 pending_reviews, reviewers, review_results
             ):
+                if review is None:
+                    # The token cap stopped this review: on to verification
+                    # unreviewed, as with use_peer_review off.
+                    surviving.append((pending, group))
+                    continue
                 reviews_total += 1
                 if reviewer.id not in self.reviews_by_agent:
                     self.reviews_by_agent[reviewer.id] = {
@@ -1687,6 +1830,8 @@ class Society:
                         f"Rejected by review committee ({reviewer.id}): "
                         f"{review.reasoning}"
                     )
+                    self._settle_references(artifact)
+                    built.append(artifact)
                     self.library.add(artifact)
                     self.dependency_graph.update_status(
                         group.config.task_tag, TaskStatus.AVAILABLE
@@ -1838,12 +1983,9 @@ class Society:
             # scribe. committee_yolo_a ran with the citation prompt live for
             # all 100 generations and 0 of 266 artifacts carried one — while
             # ~97 failures were reuse *attempts* and one verified artifact
-            # (0014) demonstrably built on another (0013). Self-report only
-            # ever adds to what the code already proves.
-            derived = self._derive_references(artifact.lean_code or "")
-            merged = set(artifact.references) | derived
-            merged.discard(artifact.id)
-            artifact.references = sorted(merged)
+            # (0014) demonstrably built on another (0013).
+            self._settle_references(artifact)
+            built.append(artifact)
 
             # Link references so reuse is measurable on committee runs too.
             # This call existed only on the flat and iterative paths, so
@@ -1853,6 +1995,9 @@ class Society:
                 if ref_id in self.library:
                     self.library.add_reference(artifact.id, ref_id)
 
+        # These were initialised to 0 and never incremented, so every
+        # committee generation reported no reuse and no fresh work.
+        artifacts_referenced, fresh_creations = self._tally_references(built)
         self.current_generation = generation + 1
 
         result = GenerationResult(
@@ -1866,6 +2011,7 @@ class Society:
             reviews_approved=reviews_approved,
             reviews_rejected=reviews_rejected,
             reviews_modified=reviews_modified,
+            budget_stopped=self._report_budget_stop(budget, generation),
         )
         self.results.append(result)
         return result
@@ -1896,13 +2042,20 @@ class Society:
                 return f"Import restriction: {error}"
         return None
 
-    def _derive_references(self, lean_code: str) -> set[str]:
+    def _derive_references(
+        self, lean_code: str, generation: int | None = None
+    ) -> set[str]:
         """Artifact ids of foundation entries whose names this code uses.
 
         Comments are stripped first: "-- unlike Category in Mathlib" is
         prose, not reuse. A name the code *declares itself* is excluded —
         redefining `Category` is what T2.duplicate exists to flag, not a
         citation of the entry it shadows.
+
+        With `generation`, only entries from earlier generations count. Code
+        from generation `g` was written against the foundation as generation
+        `g` began; a sibling promoted earlier in the same generation was not
+        importable, so a shared name is a coincidence, not reuse.
         """
         if not self.foundation or not lean_code:
             return set()
@@ -1913,6 +2066,8 @@ class Society:
         for entry in self.foundation.entries:
             name = entry.name
             if not name or name in own:
+                continue
+            if generation is not None and entry.generation >= generation:
                 continue
             pattern = rf"(?<![A-Za-z0-9_']){re.escape(name)}(?![A-Za-z0-9_'])"
             if re.search(pattern, code):

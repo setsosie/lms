@@ -14,12 +14,17 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from lms.accounting import AttemptRecord, statement_key
+from lms.agent import BudgetStop, TokenBudget, _block_text, parse_artifact_blocks
+from lms.prompts import get_prompt
 from lms.providers.base import Message
 from lms.traces import open_conversation
 
 if TYPE_CHECKING:
     from lms.accounting import CostLedger
     from lms.traces import TraceStore
+
+# A fenced Lean block in a researcher's message, ```lean or ```lean4.
+_LEAN_FENCE = re.compile(r"```lean4?[ \t]*\n(.*?)```", re.DOTALL)
 
 
 class Role(Enum):
@@ -89,6 +94,8 @@ class WorkingGroupConfig:
     task_name: str
     task_content: str  # The full definition from Goal
     guidance: str  # From planning panel
+    #: Turns in a session, counting the chair's opening and the scribe's
+    #: compilation: the discussion gets `max_turns - 2` rounds at most.
     max_turns: int = 5
     members_per_role: dict[Role, int] = field(
         default_factory=lambda: {Role.CHAIR: 1, Role.SCRIBE: 1, Role.RESEARCHER: 1}
@@ -170,79 +177,6 @@ class WorkingGroupState:
         )
 
 
-# =============================================================================
-# Role-specific system prompts
-# =============================================================================
-
-CHAIR_SYSTEM_PROMPT = """You are the CHAIR of an LMS Working Group.
-
-Your role is to FACILITATE, not to write code:
-1. Keep the group focused on the assigned task
-2. Summarize agreements and disagreements
-3. Identify when consensus is reached
-4. Ask clarifying questions
-
-You are neutral and ensure all voices are heard.
-
-When the group has reached agreement on the code, say "CONSENSUS REACHED" and summarize the final approach."""
-
-
-RESEARCHER_SYSTEM_PROMPT = """You are a RESEARCHER in an LMS Working Group.
-
-Your role is to propose and critique code:
-1. Write LEAN 4 code that addresses the task
-2. Use existing Foundation.lean definitions correctly
-3. Debate with colleagues - disagree if you see issues
-4. Be specific about types, universes, and structure signatures
-
-When you propose code, wrap it in ```lean code blocks.
-
-Do NOT use `sorry`. Only propose complete, verifiable code.
-
-Import rules (violations fail verification immediately):
-- Lean 4 + Mathlib ONLY. Never Lean 3 style (`import logic.basic`,
-  `import category_theory.category`, `import tactic` do not exist here).
-- Verified prior work lives in `LMS.Foundation` — to build on it put BOTH
-  `import LMS.Foundation` and `open LMS.Foundation` at the top. There is no
-  module named `Foundation`; `import Foundation.*` fails.
-- Import only Mathlib modules you are certain exist
-  (e.g. `Mathlib.CategoryTheory.Category.Basic`).
-
-If you agree with the current blackboard draft, say "I agree with the current proposal."
-If you have changes, provide the updated code."""
-
-
-SCRIBE_SYSTEM_PROMPT = """You are the SCRIBE of an LMS Working Group.
-
-Your role is to compile the final artifact:
-1. Take the agreed-upon code from the discussion
-2. Format it as a proper <artifact> block
-3. Ensure imports and namespace are correct: Lean 4 + Mathlib only, never
-   Lean 3 module names; prior verified work requires BOTH
-   `import LMS.Foundation` and `open LMS.Foundation` (there is no module
-   named `Foundation`)
-4. Add notes summarizing the group's key decisions
-5. `stacks_tag` must be the task's tag EXACTLY as assigned — do not decorate
-   or rename it
-6. In `references`, cite the ids of prior verified artifacts your code
-   builds on (from the Foundation summary) — leave `[]` if none
-
-The artifact must be ready for LEAN verification.
-
-Use this format:
-<artifact>
-type: definition|lemma|theorem
-name: short_identifier
-stacks_tag: TAG
-description: Natural language description
-lean: |
-  -- Your LEAN 4 code here
-references: [id-of-artifact-used, another-id]
-notes: |
-  Summary of group discussion and key decisions
-</artifact>"""
-
-
 class WorkingGroup:
     """Orchestrates a working group conversation."""
 
@@ -254,6 +188,8 @@ class WorkingGroup:
         ledger: CostLedger | None = None,
         generation: int = 0,
         trace_store: TraceStore | None = None,
+        goal_context: str = "",
+        budget: TokenBudget | None = None,
     ):
         """Initialize a working group.
 
@@ -264,10 +200,16 @@ class WorkingGroup:
             ledger: Cost ledger to record the session's spend into
             generation: Generation number stamped on ledger records
             trace_store: Optional store each group call is transcribed into
+            goal_context: The goal's header (description, import policy,
+                required preamble), shown on every turn
+            budget: Token cap shared with the rest of the generation. Once it
+                is reached the session ends without an artifact
         """
         self.config = config
         self.provider = provider
         self.foundation_summary = foundation_summary
+        self.goal_context = goal_context
+        self.budget = budget
         self.ledger = ledger
         self.generation = generation
         self.trace_store = trace_store
@@ -288,23 +230,32 @@ class WorkingGroup:
             Final artifact dict or None if session failed
         """
         self.state.status = GroupStatus.DISCUSSING
+        try:
+            # Turn 0: Chair opens
+            await self._chair_opening()
 
-        # Turn 0: Chair opens
-        await self._chair_opening()
+            # Turns 1 to N-2: discussion rounds. With the opening and the
+            # scribe's turn that makes N.
+            for turn in range(1, self.config.max_turns - 1):
+                self.state.current_turn = turn
+                await self._discussion_round()
 
-        # Turns 1 to N-1: Discussion
-        for turn in range(1, self.config.max_turns - 1):
-            self.state.current_turn = turn
-            await self._discussion_round()
+                # Check if we have consensus
+                if self._has_consensus():
+                    break
 
-            # Check if we have consensus
-            if self._has_consensus():
-                break
-
-        # Final turn: Scribe compiles
-        self.state.status = GroupStatus.FINALIZING
-        self.state.current_turn = self.config.max_turns
-        await self._scribe_finalize()
+            # Final turn: Scribe compiles
+            self.state.status = GroupStatus.FINALIZING
+            self.state.current_turn = self.config.max_turns
+            await self._scribe_finalize()
+        except BudgetStop:
+            # The scribe never compiled, so there is no artifact to verify.
+            print(
+                f"  [group {self.config.group_id}] stopped at turn "
+                f"{self.state.current_turn}: token cap reached"
+            )
+            self.state.status = GroupStatus.FAILED
+            return None
 
         self.state.status = GroupStatus.COMPLETE
         return self.state.final_artifact
@@ -317,7 +268,7 @@ class WorkingGroup:
 
         prompt = f"""# Working Group {self.config.group_id} - Opening
 
-## Your Task
+{self._goal_block()}## Your Task
 {self.config.task_tag}: {self.config.task_name}
 
 {self.config.task_content}
@@ -336,7 +287,9 @@ You are the CHAIR. Set the agenda for this discussion:
 
 Do NOT write code. Facilitate the discussion."""
 
-        content = await self._generate(chair_id, CHAIR_SYSTEM_PROMPT, prompt)
+        content = await self._generate(
+            chair_id, get_prompt("chair_system").content, prompt
+        )
         self.state.add_message(chair_id, Role.CHAIR, content)
 
     async def _discussion_round(self) -> None:
@@ -362,7 +315,9 @@ You are a RESEARCHER. Based on the discussion so far:
 If you agree with the current blackboard draft, say "I agree with the current proposal."
 If you have changes, provide the updated code in ```lean blocks."""
 
-            content = await self._generate(member_id, RESEARCHER_SYSTEM_PROMPT, prompt)
+            content = await self._generate(
+                member_id, get_prompt("researcher_system").content, prompt
+            )
             self.state.add_message(member_id, Role.RESEARCHER, content)
 
             # Update blackboard if code was proposed
@@ -391,7 +346,9 @@ Summarize this round:
 If ready, say "CONSENSUS REACHED" and summarize the agreed approach.
 If not, pose the next question to resolve."""
 
-        content = await self._generate(chair_id, CHAIR_SYSTEM_PROMPT, prompt)
+        content = await self._generate(
+            chair_id, get_prompt("chair_system").content, prompt
+        )
         self.state.add_message(chair_id, Role.CHAIR, content)
 
     async def _scribe_finalize(self) -> None:
@@ -416,7 +373,9 @@ The artifact MUST be complete and ready for LEAN verification.
 Use the <artifact> format with type, name, stacks_tag, description, lean,
 references, and notes fields."""
 
-        content = await self._generate(scribe_id, SCRIBE_SYSTEM_PROMPT, prompt)
+        content = await self._generate(
+            scribe_id, get_prompt("scribe_system").content, prompt
+        )
         self.state.add_message(scribe_id, Role.SCRIBE, content)
 
         # Parse the artifact
@@ -463,11 +422,18 @@ Analyze the error and revise the code. Reply with the corrected artifact in
 the same <artifact> format with type, name, stacks_tag, description, lean,
 references, and notes fields."""
 
-        content = await self._generate(
-            scribe_id, SCRIBE_SYSTEM_PROMPT, prompt, outcome="group_repair"
-        )
+        try:
+            content = await self._generate(
+                scribe_id,
+                get_prompt("scribe_system").content,
+                prompt,
+                outcome="group_repair",
+            )
+        except BudgetStop:
+            print(f"  [group {self.config.group_id}] repair skipped: token cap reached")
+            return None
         self.state.add_message(scribe_id, Role.SCRIBE, content)
-        return self._parse_artifact(content)
+        return self._parse_artifact(content, blackboard_fallback=False)
 
     async def _generate(
         self,
@@ -483,6 +449,8 @@ references, and notes fields."""
         is that statement's cost. Repair turns carry their own outcome so
         cost analysis can separate first-shot spend from feedback spend.
         """
+        if self.budget is not None and not self.budget.allow():
+            raise BudgetStop
         start = time.monotonic()
         # Message objects, not dicts -- same seam as PlanningPanel._generate:
         # the real provider reads `m.role` by attribute and dies on a dict.
@@ -492,6 +460,8 @@ references, and notes fields."""
         )
         elapsed = time.monotonic() - start
         usage = getattr(response, "usage", None)
+        if self.budget is not None:
+            self.budget.charge(usage)
         if usage:
             self.tokens_used += usage.total_tokens
         if self.ledger is not None:
@@ -521,14 +491,25 @@ references, and notes fields."""
             return response.content
         return str(response)
 
+    def _goal_block(self) -> str:
+        """The goal's header and a blank line, or nothing without a goal."""
+        return f"{self.goal_context}\n\n" if self.goal_context else ""
+
     def _build_context(self) -> str:
-        """Build context from conversation history."""
+        """Build context from conversation history.
+
+        The goal goes in here, not in a system prompt, so every role sees the
+        goal's preamble and import policy on every turn while the role
+        prompts stay the registry's text.
+        """
         lines = [
             f"# Working Group {self.config.group_id}",
             f"## Task: {self.config.task_tag} - {self.config.task_name}",
             "",
-            "## Conversation History",
         ]
+        if self.goal_context:
+            lines += [self.goal_context, ""]
+        lines.append("## Conversation History")
 
         for msg in self.state.messages:
             lines.append(f"### [{msg.role.value.upper()}] Turn {msg.turn}")
@@ -544,10 +525,16 @@ references, and notes fields."""
         return "\n".join(lines)
 
     def _update_blackboard(self, response: str) -> None:
-        """Extract code from response and update blackboard."""
-        match = re.search(r"```lean\n(.*?)```", response, re.DOTALL)
-        if match:
-            self.state.blackboard = match.group(1).strip()
+        """Put the last Lean block of a researcher's message on the blackboard.
+
+        The last, not the first: a researcher quoting the current draft to
+        critique it writes the quote first and the revision after. `lean4`
+        fences count; they were skipped, so a revision in one never reached
+        the blackboard.
+        """
+        blocks = _LEAN_FENCE.findall(response)
+        if blocks:
+            self.state.blackboard = blocks[-1].strip()
 
     def _has_consensus(self) -> bool:
         """Check if the group has reached consensus."""
@@ -556,10 +543,16 @@ references, and notes fields."""
         last_msg = self.state.messages[-1]
         return "CONSENSUS REACHED" in last_msg.content.upper()
 
-    def _parse_artifact(self, response: str) -> dict[str, Any]:
-        """Parse artifact from Scribe's response.
+    def _parse_artifact(
+        self, response: str, blackboard_fallback: bool = True
+    ) -> dict[str, Any]:
+        """Parse the scribe's `<artifact>` block into a dict of its fields.
 
-        Returns a dict with the artifact fields or a fallback structure.
+        With `blackboard_fallback`, a reply with no `lean` field takes the
+        blackboard draft instead, and says so in the log. A repair turn passes
+        False: the blackboard predates the verify that failed, so handing it
+        back would re-submit stale code, or end the repair loop because the
+        "new" code equals the old.
         """
         artifact: dict[str, Any] = {
             "raw": response,
@@ -568,47 +561,25 @@ references, and notes fields."""
             "task_tag": self.config.task_tag,
         }
 
-        # Try to parse structured artifact
-        artifact_match = re.search(r"<artifact>(.*?)</artifact>", response, re.DOTALL)
-        if artifact_match:
-            content = artifact_match.group(1)
+        blocks = parse_artifact_blocks(response)
+        if blocks:
+            fields = blocks[0]
+            for key in ("type", "name", "stacks_tag", "description", "notes"):
+                value = getattr(fields, key)
+                if value is not None:
+                    artifact[key] = value
+            if fields.lean is not None:
+                # Unpacked from its block scalar like the other text fields;
+                # the society still runs `_clean_lean_code` for fences.
+                artifact["lean"] = _block_text(fields.lean)
+            if fields.references is not None:
+                artifact["references"] = fields.references
 
-            # Parse fields
-            type_match = re.search(r"type:\s*(\w+)", content)
-            name_match = re.search(r"name:\s*([^\n]+)", content)
-            tag_match = re.search(r"stacks_tag:\s*([^\n]+)", content)
-            desc_match = re.search(r"description:\s*([^\n]+)", content)
-            lean_match = re.search(
-                r"lean:\s*\|?\n(.*?)(?=\n\w+:|$)", content, re.DOTALL
+        if blackboard_fallback and "lean" not in artifact and self.state.blackboard:
+            print(
+                f"  [group {self.config.group_id}] scribe reply had no lean "
+                "field; using the blackboard draft"
             )
-            notes_match = re.search(
-                r"notes:\s*\|?\n(.*?)(?=\n\w+:|$)", content, re.DOTALL
-            )
-
-            if type_match:
-                artifact["type"] = type_match.group(1).strip()
-            if name_match:
-                artifact["name"] = name_match.group(1).strip()
-            if tag_match:
-                artifact["stacks_tag"] = tag_match.group(1).strip()
-            if desc_match:
-                artifact["description"] = desc_match.group(1).strip()
-            if lean_match:
-                artifact["lean"] = lean_match.group(1).strip()
-            if notes_match:
-                artifact["notes"] = notes_match.group(1).strip()
-
-            refs_match = re.search(r"references:\s*([^\n]+)", content)
-            if refs_match:
-                raw = refs_match.group(1).strip().strip("[]")
-                artifact["references"] = [
-                    r.strip().strip("'\"")
-                    for r in raw.split(",")
-                    if r.strip().strip("'\"")
-                ]
-
-        # Fallback: use blackboard as lean code
-        if "lean" not in artifact and self.state.blackboard:
             artifact["lean"] = self.state.blackboard
             artifact["type"] = "definition"
             artifact["name"] = f"working_group_{self.config.group_id}_output"
@@ -663,7 +634,8 @@ def create_working_group(
         provider: LLM provider
         guidance: Optional guidance from planning panel
         foundation_summary: Summary of Foundation.lean
-        max_turns: Maximum discussion turns
+        max_turns: Turns in the session, counting the chair's opening and the
+            scribe's compilation
 
     Returns:
         Configured WorkingGroup instance

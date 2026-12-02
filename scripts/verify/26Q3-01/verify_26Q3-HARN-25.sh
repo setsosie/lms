@@ -24,8 +24,8 @@ grep -q "artifacts_sketched" lms/society.py
 grep -q "open_children" lms/artifacts.py
 
 # 3. Prompts describe the sketch form and no longer forbid sorry outright
-grep -q "sketch" lms/working_group.py
-! grep -q "Do NOT use \`sorry\`. Only propose complete" lms/working_group.py
+grep -q "sketch" lms/prompts.py
+! grep -q "Do NOT use \`sorry\`. Only propose complete" lms/prompts.py
 
 # 4. Import smoke
 uv run python -c "from lms.sketch import split_sketch, Sketch, OpenChild"

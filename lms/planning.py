@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from lms.agent import BudgetStop, TokenBudget
+from lms.prompts import get_prompt
 from lms.providers.base import Message
 from lms.traces import open_conversation
 
@@ -136,57 +138,6 @@ class PlanningSession:
         }
 
 
-# =============================================================================
-# Planning Panel Prompts
-# =============================================================================
-
-PLANNING_CHAIR_SYSTEM_PROMPT = """You are the Chair of the LMS Planning Panel.
-
-Your role is to allocate work to Working Groups for this generation. You do NOT write code.
-
-You must:
-1. Prioritize tasks that unblock the most downstream work
-2. Learn from past failures - include specific guidance
-3. Avoid assigning the same task to multiple groups
-4. Consider dependencies - don't assign blocked tasks
-
-You are decisive but open to feedback from panel members.
-
-When proposing assignments, use this format:
-<proposal>
-<rationale>Why this allocation makes sense</rationale>
-<assignments>
-<group id="1" task="TAG" backup="BACKUP_TAG" priority="1">
-Specific guidance for this group...
-</group>
-<group id="2" task="TAG" backup="BACKUP_TAG" priority="2">
-Specific guidance for this group...
-</group>
-...
-</assignments>
-</proposal>
-"""
-
-PLANNING_MEMBER_SYSTEM_PROMPT = """You are a voting member of the LMS Planning Panel.
-
-Your role is to review the Chair's proposal and vote. You do NOT write code.
-
-You should:
-1. Check for conflicts or duplications
-2. Verify priorities make sense
-3. Ensure guidance is actionable
-4. Vote APPROVE if the proposal is reasonable, REJECT if it has serious flaws
-
-Be constructive - if you REJECT, explain what should change.
-
-Format your vote as:
-<vote>
-<decision>APPROVE|REJECT|ABSTAIN</decision>
-<comment>Your reasoning...</comment>
-</vote>
-"""
-
-
 class PlanningPanel:
     """Orchestrates the planning panel discussion."""
 
@@ -199,6 +150,8 @@ class PlanningPanel:
         n_groups: int = 3,
         ledger: CostLedger | None = None,
         trace_store: TraceStore | None = None,
+        goal_context: str = "",
+        budget: TokenBudget | None = None,
     ):
         """Initialize the planning panel.
 
@@ -210,6 +163,10 @@ class PlanningPanel:
             n_groups: Number of working groups to assign tasks to
             ledger: Cost ledger to record panel spend into (as overhead)
             trace_store: Optional store each panel call is transcribed into
+            goal_context: The goal's header (description, import policy,
+                required preamble), shown to the chair and the members
+            budget: Token cap shared with the rest of the generation. Once it
+                is reached the panel stops and assigns nothing
         """
         self.provider = provider
         self.graph = graph
@@ -218,6 +175,8 @@ class PlanningPanel:
         self.n_groups = n_groups
         self.ledger = ledger
         self.trace_store = trace_store
+        self.goal_context = goal_context
+        self.budget = budget
         self.tokens_used = 0  # Session total, for the society's aggregates
 
     async def run_session(self, generation: int) -> list[WorkingGroupAssignment]:
@@ -247,29 +206,35 @@ class PlanningPanel:
             foundation_summary=self.foundation_summary,
         )
 
-        # 3. Chair proposes
-        proposal = await self._get_chair_proposal(session)
-        proposal = await self._enforce_known_tags(session, proposal)
-        session.proposals.append(proposal)
+        try:
+            # 3. Chair proposes
+            proposal = await self._get_chair_proposal(session)
+            proposal = await self._enforce_known_tags(session, proposal)
+            session.proposals.append(proposal)
 
-        # 4. Members discuss and vote
-        for member_id in session.member_ids:
-            vote = await self._get_member_vote(session, member_id, proposal)
-            session.votes.append(vote)
+            # 4. Members discuss and vote
+            for member_id in session.member_ids:
+                vote = await self._get_member_vote(session, member_id, proposal)
+                session.votes.append(vote)
 
-        # 5. Tally votes
-        approvals = sum(1 for v in session.votes if v.vote == Vote.APPROVE)
+            # 5. Tally votes
+            approvals = sum(1 for v in session.votes if v.vote == Vote.APPROVE)
 
-        if approvals >= 2:  # Majority
-            session.final_assignments = proposal.assignments
-            session.approved = True
-        else:
-            # Chair revises based on feedback
-            revised = await self._get_revised_proposal(session)
-            revised = await self._enforce_known_tags(session, revised)
-            session.proposals.append(revised)
-            session.final_assignments = revised.assignments
-            session.approved = True  # Chair decides on tie
+            if approvals >= 2:  # Majority
+                session.final_assignments = proposal.assignments
+                session.approved = True
+            else:
+                # Chair revises based on feedback
+                revised = await self._get_revised_proposal(session)
+                revised = await self._enforce_known_tags(session, revised)
+                session.proposals.append(revised)
+                session.final_assignments = revised.assignments
+                session.approved = True  # Chair decides on tie
+        except BudgetStop:
+            # No group could make a call either, so assign nothing rather
+            # than mark tasks in progress that no one will work on.
+            print("  Planning panel: stopped, token cap reached; no assignments")
+            return []
 
         session.final_assignments = self._top_up(session.final_assignments, session)
         return session.final_assignments
@@ -345,7 +310,7 @@ class PlanningPanel:
         )
         content = await self._generate(
             session.chair_id,
-            PLANNING_CHAIR_SYSTEM_PROMPT,
+            get_prompt("planning_chair_system").content,
             self._build_chair_prompt(session) + correction,
             session.generation,
         )
@@ -396,6 +361,8 @@ class PlanningPanel:
         its spend goes to the explicit overhead bucket rather than being
         smeared across whatever tasks happened to be assigned.
         """
+        if self.budget is not None and not self.budget.allow():
+            raise BudgetStop
         start = time.monotonic()
         # Message objects, not dicts: OpenAIProvider.generate reads `m.role`
         # by attribute, so a dict dies with AttributeError before any request
@@ -406,6 +373,8 @@ class PlanningPanel:
         )
         elapsed = time.monotonic() - start
         usage = getattr(response, "usage", None)
+        if self.budget is not None:
+            self.budget.charge(usage)
         if usage:
             self.tokens_used += usage.total_tokens
         if self.ledger is not None:
@@ -427,7 +396,10 @@ class PlanningPanel:
         """Get the Chair's initial proposal."""
         prompt = self._build_chair_prompt(session)
         content = await self._generate(
-            session.chair_id, PLANNING_CHAIR_SYSTEM_PROMPT, prompt, session.generation
+            session.chair_id,
+            get_prompt("planning_chair_system").content,
+            prompt,
+            session.generation,
         )
         return self._parse_proposal(content, session.available_tasks)
 
@@ -437,7 +409,10 @@ class PlanningPanel:
         """Get a member's vote on the proposal."""
         prompt = self._build_vote_prompt(session, proposal)
         content = await self._generate(
-            member_id, PLANNING_MEMBER_SYSTEM_PROMPT, prompt, session.generation
+            member_id,
+            get_prompt("planning_member_system").content,
+            prompt,
+            session.generation,
         )
         return self._parse_vote(content, member_id)
 
@@ -445,7 +420,10 @@ class PlanningPanel:
         """Get Chair's revised proposal after feedback."""
         prompt = self._build_revision_prompt(session)
         content = await self._generate(
-            session.chair_id, PLANNING_CHAIR_SYSTEM_PROMPT, prompt, session.generation
+            session.chair_id,
+            get_prompt("planning_chair_system").content,
+            prompt,
+            session.generation,
         )
         return self._parse_proposal(content, session.available_tasks)
 
@@ -466,7 +444,7 @@ class PlanningPanel:
 
         return f"""# Planning Panel - Generation {session.generation}
 
-## Available Tasks (sorted by priority)
+{self._goal_block()}## Available Tasks (sorted by priority)
 {available_str}
 
 ## Recent Failures to Learn From
@@ -492,7 +470,7 @@ Use the <proposal> format with <assignments> containing <group> elements.
 
         return f"""# Planning Panel Vote - Generation {session.generation}
 
-## Chair's Proposal
+{self._goal_block()}## Chair's Proposal
 {proposal.rationale}
 
 ## Proposed Assignments
@@ -525,7 +503,7 @@ Use the <vote> format with <decision> and <comment>.
 
         return f"""# Planning Panel - Revision Required
 
-## Original Proposal
+{self._goal_block()}## Original Proposal
 {original_str}
 
 ## Panel Feedback
@@ -536,6 +514,14 @@ Revise your proposal based on the feedback. Address the concerns raised.
 
 Use the <proposal> format with updated <assignments>.
 """
+
+    def _goal_block(self) -> str:
+        """The goal's header and a blank line, or nothing without a goal.
+
+        In the panel's user prompts, not its system prompts, so the role
+        prompts stay the registry's text.
+        """
+        return f"{self.goal_context}\n\n" if self.goal_context else ""
 
     def _format_assignments(self, assignments: list[WorkingGroupAssignment]) -> str:
         """Format assignments for display."""
