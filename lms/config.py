@@ -40,16 +40,22 @@ def _max_tokens_from_env(var: str) -> int:
 #: reply can be: at about 100 tokens/s, 300 s is about 30,000 tokens.
 DEFAULT_REQUEST_TIMEOUT_S = 300.0
 
+#: The hosted Anthropic and Google APIs' timeout when their env var is unset.
+#: Anthropic streams, so its timeout bounds a silence between chunks rather
+#: than a reply; a Gemini reply arrives whole, and one near the 64k-token cap
+#: takes longer than 300 s.
+HOSTED_REQUEST_TIMEOUT_S = 600.0
+
 #: The OpenAI SDK's own default. A timed-out request is sent again this many
 #: times, each one waiting the full timeout, before the error reaches the run.
 DEFAULT_MAX_RETRIES = 2
 
 
-def _timeout_from_env(var: str) -> float:
+def _timeout_from_env(var: str, default: float = DEFAULT_REQUEST_TIMEOUT_S) -> float:
     """Read a request timeout in seconds; blank is unset, as for max tokens."""
     raw = os.getenv(var) or None
     if raw is None:
-        return DEFAULT_REQUEST_TIMEOUT_S
+        return default
     try:
         value = float(raw)
     except ValueError:
@@ -90,10 +96,12 @@ class ProviderConfig:
     # The run's sampling seed. Set, every request carries a seed derived from
     # it; None sends none. A local server otherwise samples from its own engine
     # seed, so two runs against freshly started servers come out identical.
+    # The Anthropic and Google APIs take no seed (`settings_not_sent`).
     seed: int | None = None
     # Most thinking tokens a reply may spend before the server makes the model
     # answer. None leaves thinking unbounded. Needs a server started with a
     # reasoning parser; one without refuses every request that carries it.
+    # Not sent to the Anthropic or Google APIs (`settings_not_sent`).
     thinking_budget: int | None = None
     request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S
     max_retries: int = DEFAULT_MAX_RETRIES
@@ -144,6 +152,10 @@ class Config:
                 api_key=anthropic_key,
                 model=os.getenv("LMS_ANTHROPIC_MODEL") or "claude-opus-4-5-20251101",
                 max_tokens=_max_tokens_from_env("LMS_ANTHROPIC_MAX_TOKENS"),
+                request_timeout_s=_timeout_from_env(
+                    "LMS_ANTHROPIC_TIMEOUT", HOSTED_REQUEST_TIMEOUT_S
+                ),
+                max_retries=_retries_from_env("LMS_ANTHROPIC_MAX_RETRIES"),
             )
 
         # Load OpenAI config
@@ -166,6 +178,10 @@ class Config:
                 api_key=google_key,
                 model=os.getenv("LMS_GOOGLE_MODEL") or "gemini-3",
                 max_tokens=_max_tokens_from_env("LMS_GOOGLE_MAX_TOKENS"),
+                request_timeout_s=_timeout_from_env(
+                    "LMS_GOOGLE_TIMEOUT", HOSTED_REQUEST_TIMEOUT_S
+                ),
+                max_retries=_retries_from_env("LMS_GOOGLE_MAX_RETRIES"),
             )
 
         config.default_provider = os.getenv("LMS_DEFAULT_PROVIDER") or "anthropic"

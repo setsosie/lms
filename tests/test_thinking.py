@@ -74,6 +74,15 @@ class TestSplitThinking:
         _, answer = split_thinking("t</think>\n\n  indented first line\nsecond\n")
         assert answer == "  indented first line\nsecond\n"
 
+    def test_a_reply_cut_off_after_its_own_opening_tag_is_all_thinking(self) -> None:
+        # The token cap came before `</think>`. A model that does not think
+        # never opens its answer with the tag, so none of this is an answer.
+        assert split_thinking(f"\n<think>\n{SCRATCH}") == (SCRATCH.strip(), "")
+
+    def test_a_tag_further_into_a_reply_does_not_make_it_thinking(self) -> None:
+        text = "Wrap scratch work in <think> tags."
+        assert split_thinking(text) == ("", text)
+
 
 def provider_returning(*contents: str, reasoning: str | None = None) -> OpenAIProvider:
     """A real provider whose HTTP client answers with `contents`, in order."""
@@ -113,6 +122,13 @@ class TestOpenAIProviderThinking:
         result = await provider.generate([])
         assert result.content == "Hello from GPT"
         assert result.thinking == ""
+
+    @pytest.mark.asyncio
+    async def test_a_reply_cut_off_while_thinking_has_no_answer(self) -> None:
+        provider = provider_returning(f"<think>\n{SCRATCH}")
+        result = await provider.generate([])
+        assert result.content == ""
+        assert "SCRATCH first try" in result.thinking
 
     @pytest.mark.asyncio
     async def test_thinking_a_server_already_separated_is_kept(self) -> None:

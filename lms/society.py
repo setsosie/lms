@@ -40,7 +40,7 @@ from lms.lean.interface import (
     VerificationStatus,
 )
 from lms.planning import PlanningPanel, create_default_assignments
-from lms.providers.base import BaseLLMProvider
+from lms.providers.base import BaseLLMProvider, scoped
 from lms.seed import load_seed
 from lms.textbook import Textbook
 from lms.traces import TraceStore
@@ -685,7 +685,13 @@ class Society:
             )
             return response, time.monotonic() - start
 
-        propose_tasks = [timed_propose(agent) for agent in self.agents]
+        # Each concurrent task gets its own request scope, so its sampling
+        # seeds depend on the run seed and its own turns, not on which reply
+        # came back first.
+        propose_tasks = [
+            scoped(f"g{generation}:propose:{agent.id}", timed_propose(agent))
+            for agent in self.agents
+        ]
         timed_responses: list[tuple[AgentResponse, float]] = await asyncio.gather(
             *propose_tasks
         )
@@ -726,8 +732,9 @@ class Society:
 
         # ===== PHASE 2: REVIEW (parallel) =====
         if self.use_peer_review and review_queue.pending:
-            # Shuffle pending items for random assignment
-            random.shuffle(review_queue.pending)
+            # Shuffle pending items for random assignment, reproducibly when
+            # the run has a seed.
+            self._review_rng(generation).shuffle(review_queue.pending)
 
             # Assign reviews - each agent gets items from other agents
             review_tasks = []
@@ -747,7 +754,12 @@ class Society:
                 pending = review_queue.get_for_review(exclude_agent=agent.id)
                 if pending:
                     review_assignments.append((agent, pending))
-                    review_tasks.append(self._timed_review(agent, pending, budget))
+                    review_tasks.append(
+                        scoped(
+                            f"g{generation}:review:{agent.id}",
+                            self._timed_review(agent, pending, budget),
+                        )
+                    )
 
             # Run reviews in parallel
             if review_tasks:
@@ -1247,6 +1259,18 @@ class Society:
             budget.charge(result.tokens_used)
         return result, time.monotonic() - start
 
+    def _review_rng(self, generation: int) -> random.Random:
+        """The generator that assigns this generation's peer reviews.
+
+        Derived from the run's sampling seed when there is one, so a re-run at
+        the same seed hands each reviewer the same artifact; the process-wide
+        `random` made the assignment differ from run to run.
+        """
+        seed = self.provider.config.seed if self.provider else None
+        if seed is None:
+            return random.Random()
+        return random.Random(f"{seed}:review:{generation}")
+
     def _generation_budget(self) -> TokenBudget:
         """The cap every call in one generation is checked against.
 
@@ -1408,16 +1432,19 @@ class Society:
         # Run all agents in parallel with iterative proposals
         budget = self._generation_budget()
         iterative_tasks = [
-            agent.propose_iterative(
-                library=self.library,
-                verify_fn=verify_fn,
-                goal=self.goal,
-                textbook=self.textbook,
-                max_attempts=self.max_attempts,
-                foundation=self.foundation,
-                ledger=self.ledger,
-                trace_store=self.trace_store,
-                budget=budget,
+            scoped(
+                f"g{generation}:iterative:{agent.id}",
+                agent.propose_iterative(
+                    library=self.library,
+                    verify_fn=verify_fn,
+                    goal=self.goal,
+                    textbook=self.textbook,
+                    max_attempts=self.max_attempts,
+                    foundation=self.foundation,
+                    ledger=self.ledger,
+                    trace_store=self.trace_store,
+                    budget=budget,
+                ),
             )
             for agent in self.agents
         ]
@@ -1685,7 +1712,14 @@ class Society:
             groups.append(group)
 
         # Run all groups in parallel
-        group_results = await asyncio.gather(*[g.run_session() for g in groups])
+        # Scoped by position: group ids come from the panel's reply and need
+        # not be unique.
+        group_results = await asyncio.gather(
+            *[
+                scoped(f"g{generation}:group-{i}", g.run_session())
+                for i, g in enumerate(groups)
+            ]
+        )
 
         # Group-session spend used to be dropped like the panel's; it is the
         # bulk of a committee generation's bill.
@@ -1769,8 +1803,14 @@ class Society:
                 tuple[ReviewResult | None, float]
             ] = await asyncio.gather(
                 *[
-                    self._timed_review(reviewer, pending, budget)
-                    for reviewer, (pending, _) in zip(reviewers, pending_reviews)
+                    # By item as well as reviewer: one agent can review several.
+                    scoped(
+                        f"g{generation}:review-{i}:{reviewer.id}",
+                        self._timed_review(reviewer, pending, budget),
+                    )
+                    for i, (reviewer, (pending, _)) in enumerate(
+                        zip(reviewers, pending_reviews)
+                    )
                 ]
             )
 

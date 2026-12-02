@@ -13,6 +13,7 @@ from lms.providers.base import (
     GenerationResponse,
     Message,
     TokenUsage,
+    scoped_seed,
     split_thinking,
 )
 
@@ -20,6 +21,8 @@ from lms.providers.base import (
 # One count for the whole process, so no two requests in a run share a seed,
 # even when each agent has a provider of its own built from the run's seed:
 # two agents given the same prompt and the same seed would answer alike.
+# Requests made inside a request scope take their seed from the scope instead
+# and leave this count alone.
 _REQUESTS = itertools.count()
 
 
@@ -82,7 +85,10 @@ class OpenAIProvider(BaseLLMProvider):
 
         sampling: dict[str, Any] = {}
         if self.config.seed is not None:
-            sampling["seed"] = (self.config.seed + next(_REQUESTS)) % SEED_SPACE
+            seed = scoped_seed(self.config.seed)
+            if seed is None:
+                seed = (self.config.seed + next(_REQUESTS)) % SEED_SPACE
+            sampling["seed"] = seed
         # vLLM's own request field, outside the OpenAI schema, so the SDK sends
         # it only through `extra_body`. Unset, nothing is added and a hosted
         # endpoint sees the request it always did.

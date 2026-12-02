@@ -29,6 +29,7 @@ from lms.prompts import (
     load_prompt_overrides,
 )
 from lms.providers import create_provider
+from lms.providers.base import BaseLLMProvider
 from lms.society import Society, BudgetExceeded
 
 _MOCK_VERIFIER_BANNER = """
@@ -229,13 +230,20 @@ def _for_run(
     return replace(config, seed=seed, thinking_budget=thinking_budget)
 
 
-def _request_settings(config: ProviderConfig) -> dict[str, Any]:
+def _request_settings(provider: BaseLLMProvider) -> dict[str, Any]:
     """What bounds each request, as metadata.json keys. `max_tokens` there is
-    the run's budget, so the per-request cap goes under its own name."""
+    the run's budget, so the per-request cap goes under its own name.
+
+    `settings_not_sent` names the run settings this provider's API cannot
+    carry (a seed to Claude, a thinking budget to Gemini): the record holds
+    them, the requests did not.
+    """
+    config = provider.config
     return {
         "request_max_tokens": config.max_tokens,
         "request_timeout_s": config.request_timeout_s,
         "max_retries": config.max_retries,
+        "settings_not_sent": provider.settings_not_sent(),
     }
 
 
@@ -442,12 +450,12 @@ async def run_experiment(
     # so a mixed society records them per provider.
     if mixed_providers:
         metadata["providers"] = [
-            {"name": p.name, "model": p.config.model, **_request_settings(p.config)}
+            {"name": p.name, "model": p.config.model, **_request_settings(p)}
             for p in society.providers
         ]
     else:
         metadata["model"] = society.provider.config.model
-        metadata.update(_request_settings(society.provider.config))
+        metadata.update(_request_settings(society.provider))
     output_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(output_dir / "metadata.json", json.dumps(metadata, indent=2))
 
@@ -778,11 +786,11 @@ async def resume_experiment(
     metadata["thinking_budget_resume"] = thinking_budget
     if providers:
         metadata["providers_resume"] = [
-            {"name": p.name, "model": p.config.model, **_request_settings(p.config)}
+            {"name": p.name, "model": p.config.model, **_request_settings(p)}
             for p in providers
         ]
     else:
-        for key, value in _request_settings(provider.config).items():
+        for key, value in _request_settings(provider).items():
             metadata[f"{key}_resume"] = value
     if reset_each_generation:
         print("  Foundation: reset to seed every generation")
