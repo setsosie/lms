@@ -9,6 +9,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lms.crash_log import atomic_write_text
+
 
 @dataclass
 class TextbookEntry:
@@ -190,7 +192,7 @@ class Textbook:
                 for e in self.entries
             ]
         }
-        path.write_text(json.dumps(data, indent=2))
+        atomic_write_text(path, json.dumps(data, indent=2))
 
     @classmethod
     def load(cls, path: Path) -> "Textbook":

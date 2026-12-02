@@ -30,6 +30,7 @@ from typing import Any
 from lms.accounting import (
     CVFNReport,
     calculate_cvfn,
+    clears_machine_gates,
     counts_as_novel,
     cvfn_report,
     load_d4_verdicts,
@@ -51,7 +52,7 @@ def _counted(
     artifact: dict[str, Any], has_novelty: bool, d4_verdicts: dict[str, str]
 ) -> bool:
     """The rule `cvfn_report` applies to one artifact, without the tally."""
-    if artifact.get("status") != "verified_lean":
+    if not clears_machine_gates(artifact):
         return False
     return counts_as_novel(artifact, d4_verdicts) if has_novelty else True
 
@@ -69,10 +70,10 @@ def _tag_key(tag: str | None) -> str | None:
 def statement_outcomes(run_dir: Path) -> dict[str, bool]:
     """Whether each tagged statement a run attempted cleared the gates.
 
-    True iff at least one artifact for the statement is `verified_lean` and,
-    on runs with novelty labels, counts as novel. Artifacts without a source
-    tag are left out: keying them by declaration name would let two runs'
-    unrelated `foo`s count as one statement.
+    True iff at least one artifact for the statement is `verified_lean`,
+    failed no gate and, on runs with novelty labels, counts as novel.
+    Artifacts without a source tag are left out: keying them by declaration
+    name would let two runs' unrelated `foo`s count as one statement.
     """
     artifacts, has_novelty = _load_artifacts(run_dir)
     verdicts = load_d4_verdicts(run_dir)

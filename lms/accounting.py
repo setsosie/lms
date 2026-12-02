@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lms.crash_log import atomic_write_text
+
 #: Statement key for spend that cannot be attributed to any statement.
 OVERHEAD_KEY = "__overhead__"
 
@@ -130,8 +132,52 @@ class AttemptRecord:
 
 
 @dataclass
+class GateRecord:
+    """What Lean and the post-compile gates decided about one gated artifact.
+
+    Not an `AttemptRecord`: it costs nothing and is no generation call, so it
+    sits beside the attempts and leaves token totals and `attempts` alone.
+    The attempts cannot carry it. Flat and committee attempts are recorded
+    before Lean runs, and no attempt in any mode sees the T4/T2 gates, which
+    run after the verifier.
+    """
+
+    statement_key: str
+    artifact_id: str
+    generation: int
+    #: The artifact's `VerificationStatus` value when the gates ran.
+    status: str
+    #: Gate sub-checks that FAILED, in the order they ran.
+    failed_gates: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "statement_key": self.statement_key,
+            "artifact_id": self.artifact_id,
+            "generation": self.generation,
+            "status": self.status,
+            "failed_gates": list(self.failed_gates),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "GateRecord":
+        return cls(
+            statement_key=d["statement_key"],
+            artifact_id=d["artifact_id"],
+            generation=d["generation"],
+            status=d["status"],
+            failed_gates=list(d.get("failed_gates", [])),
+        )
+
+
+@dataclass
 class StatementCost:
-    """Rolled-up cost of one statement across its whole retry chain."""
+    """Rolled-up cost of one statement across its whole retry chain.
+
+    `verified` is Lean accepting some artifact of the statement, gates aside.
+    A statement verified under a key no spend was recorded under (a reviewer's
+    edit renamed an untagged declaration) shows `attempts == 0`.
+    """
 
     statement_key: str
     tokens: int = 0
@@ -145,12 +191,16 @@ class CostLedger:
 
     def __init__(self) -> None:
         self.records: list[AttemptRecord] = []
+        self.gate_records: list[GateRecord] = []
 
     def __len__(self) -> int:
         return len(self.records)
 
     def record(self, rec: AttemptRecord) -> None:
         self.records.append(rec)
+
+    def record_gates(self, rec: GateRecord) -> None:
+        self.gate_records.append(rec)
 
     def record_overhead(
         self,
@@ -196,16 +246,32 @@ class CostLedger:
             c.tokens += r.total_tokens
             c.wall_clock_s += r.wall_clock_s
             c.attempts += 1
+            # Only the iterative loop's attempts carry a Lean outcome.
             if r.outcome == "verified_lean":
+                c.verified = True
+        # The gate records do in every mode.
+        for g in self.gate_records:
+            c = costs.setdefault(g.statement_key, StatementCost(g.statement_key))
+            if g.status == "verified_lean":
                 c.verified = True
         return costs
 
     def gate_failure_histogram(self) -> Counter[str]:
-        return Counter(r.gate_failed for r in self.records if r.gate_failed)
+        """Failures per gate: Lean's per attempt, the post-compile gates' per artifact."""
+        counts = Counter(r.gate_failed for r in self.records if r.gate_failed)
+        counts.update(gate for g in self.gate_records for gate in g.failed_gates)
+        return counts
 
     def save(self, path: Path) -> None:
-        path.write_text(
-            json.dumps({"records": [r.to_dict() for r in self.records]}, indent=2)
+        atomic_write_text(
+            path,
+            json.dumps(
+                {
+                    "records": [r.to_dict() for r in self.records],
+                    "gate_records": [g.to_dict() for g in self.gate_records],
+                },
+                indent=2,
+            ),
         )
 
     @classmethod
@@ -213,6 +279,10 @@ class CostLedger:
         ledger = cls()
         data = json.loads(path.read_text())
         ledger.records = [AttemptRecord.from_dict(d) for d in data["records"]]
+        # Absent from ledgers saved before gate outcomes were recorded.
+        ledger.gate_records = [
+            GateRecord.from_dict(d) for d in data.get("gate_records", [])
+        ]
         return ledger
 
 
@@ -241,11 +311,13 @@ class CVFNReport:
     total_tokens: int
     total_wall_clock_s: float
     review_minutes: float
+    #: Artifacts Lean accepted, whatever the gates said afterwards.
     verified_count: int
     #: Denominator actually used, and what it counts. "verified_novel" when
     #: novelty labels (HARN-04) are present; "verified_lean_unfiltered" when
     #: they are not — an upper bound on the true denominator, flagged as such;
     #: "unmeasurable" when the goal forbids the Mathlib a novelty search needs.
+    #: Either way it counts artifacts, and none that failed a gate.
     denominator: int
     denominator_kind: str
     cvfn_tokens_per_statement: float | None
@@ -257,6 +329,13 @@ class CVFNReport:
     awaiting_review: int = 0
     unmeasurable_reason: str | None = None
     goal_recorded: bool = True
+    #: Verified artifacts kept out of the denominator by a FAILED gate.
+    gate_failed_count: int = 0
+    #: `denominator` with artifacts sharing a statement key counted once.
+    #: `denominator` stays an artifact count so historical numbers compare
+    #: (ADR 0003); a D4 verdict is keyed by statement, so one sign-off counts
+    #: every duplicate artifact of it there, and once here.
+    denominator_distinct_statements: int = 0
 
     def format(self) -> str:
         lines = [
@@ -269,7 +348,9 @@ class CVFNReport:
             f"  total wall-clock:  {self.total_wall_clock_s:,.1f} s",
             f"  review minutes:    {self.review_minutes:,.1f}",
             f"  verified (lean):   {self.verified_count}",
-            f"  denominator:       {self.denominator} ({self.denominator_kind})",
+            f"  failed a gate:     {self.gate_failed_count}",
+            f"  denominator:       {self.denominator} ({self.denominator_kind}), "
+            f"{self.denominator_distinct_statements} distinct statements",
         ]
         if self.denominator_kind == "verified_novel":
             lines.append(f"  awaiting D4 review: {self.awaiting_review}")
@@ -409,15 +490,33 @@ def counts_as_novel(
 _counts_as_novel = counts_as_novel
 
 
+def clears_machine_gates(artifact: dict[str, Any]) -> bool:
+    """Lean accepted the artifact and no post-compile gate FAILED on it.
+
+    The saved-run reading of `Society._blocked_by_gates`. A failed T4/T2
+    sub-check leaves `status` at `verified_lean` (Lean did accept it), so the
+    status alone lets an artifact with an `axiom` or no named declaration into
+    the denominator. INCONCLUSIVE does not exclude: it is routed to D4, and
+    `T2.duplicate` is inconclusive on every run without a duplicate checker.
+    Readers outside this module call this rather than restating the rule.
+    """
+    if artifact.get("status") != "verified_lean":
+        return False
+    return not any(
+        r.get("outcome") == "failed" for r in artifact.get("gate_results") or []
+    )
+
+
 def cvfn_report(run_dir: Path) -> CVFNReport:
     """CVFN over a saved run directory, archived or fresh.
 
     Reads `attempts.json` (the ledger) when present; older runs fall back to
     the society totals in `results.json`, which were always complete even when
-    attribution was not. Novelty labels are honored when the artifacts carry
-    them; without them the denominator is the unfiltered verified count and is
-    labelled as such. No N1 counts without D4, as at Gate 4; the N1s are
-    reported as awaiting D4 review.
+    attribution was not. An artifact that failed a post-compile gate is not
+    counted, whatever its status. Novelty labels are honored when the
+    artifacts carry them; without them the denominator is every verified
+    artifact clearing the gates, labelled as unfiltered. No N1 counts without
+    D4, as at Gate 4; the N1s are reported as awaiting D4 review.
 
     A goal that forbids part of Mathlib makes agents rebuild it from scratch,
     and a from-scratch API matches nothing in a Mathlib search, so its N1
@@ -453,22 +552,25 @@ def cvfn_report(run_dir: Path) -> CVFNReport:
         a.get("status", "unverified") for a in artifacts
     )
     verified = [a for a in artifacts if a.get("status") == "verified_lean"]
+    # Gates 2-3 of the calibration program, which `status` does not record.
+    cleared = [a for a in verified if clears_machine_gates(a)]
 
     has_novelty = any(a.get("novelty_level") for a in artifacts)
     awaiting_review = 0
     if has_novelty:
         verdicts = load_d4_verdicts(run_dir)
-        denominator = sum(1 for a in verified if _counts_as_novel(a, verdicts))
+        counted = [a for a in cleared if _counts_as_novel(a, verdicts)]
         denominator_kind = "verified_novel"
         awaiting_review = sum(
             1
-            for a in verified
+            for a in cleared
             if a.get("novelty_level") in ("N1", "INCONCLUSIVE")
             and _artifact_statement_key(a) not in verdicts
         )
     else:
-        denominator = len(verified)
+        counted = cleared
         denominator_kind = "verified_lean_unfiltered"
+    denominator = len(counted)
 
     forbidden = _forbidden_mathlib(run_dir)
     unmeasurable_reason = None
@@ -497,6 +599,10 @@ def cvfn_report(run_dir: Path) -> CVFNReport:
         awaiting_review=awaiting_review,
         unmeasurable_reason=unmeasurable_reason,
         goal_recorded=forbidden is not None,
+        gate_failed_count=len(verified) - len(cleared),
+        denominator_distinct_statements=len(
+            {_artifact_statement_key(a) for a in counted}
+        ),
     )
 
 

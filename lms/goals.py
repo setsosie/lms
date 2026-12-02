@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lms.crash_log import atomic_write_text
+
 
 # =============================================================================
 # ALLOWED IMPORTS FOR FROM-SCRATCH CATEGORY THEORY
@@ -273,7 +275,7 @@ class Goal:
             data["seed"] = self.seed
         if self.seeded_tags:
             data["seeded_tags"] = self.seeded_tags
-        path.write_text(json.dumps(data, indent=2))
+        atomic_write_text(path, json.dumps(data, indent=2))
 
     @classmethod
     def load(cls, path: Path) -> "Goal":

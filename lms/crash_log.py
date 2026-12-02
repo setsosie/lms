@@ -1,13 +1,41 @@
 """Crash recovery logging for LMS experiments.
 
-Provides an append-only JSONL log for post-mortem analysis of experiment runs.
+Provides an append-only JSONL log for post-mortem analysis of experiment runs,
+and the atomic write every checkpoint file goes through.
 """
 
 import json
+import os
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Replace `path` with `text`, so a reader finds the old file or the new one.
+
+    `Path.write_text` truncates the file before writing it, so a job killed
+    mid-write leaves a checkpoint that will not parse, and `--resume` has
+    nothing to resume from. Writing beside the target and renaming over it
+    keeps the previous checkpoint whole until the new one is complete; the
+    temporary file sits in the same directory so `os.replace` is a rename on
+    one filesystem.
+
+    No fsync: what kills runs is Slurm's SIGKILL, which loses no written data,
+    and an fsync per file on cluster storage spends the seconds the kill grace
+    leaves for writing the checkpoint at all.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 @dataclass
