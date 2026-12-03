@@ -97,7 +97,9 @@ def _thinking_stream() -> bytes:
     )
 
 
-async def _claude(budget: int | None) -> tuple[dict[str, Any], Any]:
+async def _claude(
+    budget: int | None, max_tokens: int | None = 4096
+) -> tuple[dict[str, Any], Any]:
     """One request through the real SDK: the body it sent, and the result."""
     bodies: list[dict[str, Any]] = []
 
@@ -115,19 +117,49 @@ async def _claude(budget: int | None) -> tuple[dict[str, Any], Any]:
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
     result = await provider.generate(
-        [Message(role="user", content="Hi")], max_tokens=4096
+        [Message(role="user", content="Hi")], max_tokens=max_tokens
     )
     return bodies[0], result
 
 
-@pytest.mark.parametrize("budget", [None, 0, 2048])
-async def test_claude_never_sends_a_thinking_budget(budget: int | None) -> None:
-    """The run-wide budget is for a local reasoning parser, not Claude's
-    extended thinking: the control arm's requests stay as they were."""
+async def test_claude_thinks_within_the_run_budget() -> None:
+    body, result = await _claude(2048)
+    assert body["thinking"] == {"type": "enabled", "budget_tokens": 2048}
+    assert result.content == "the answer"
+    assert result.thinking == "SCRATCH"
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (10, 20)
+
+
+@pytest.mark.parametrize("budget", [None, 0])
+async def test_claude_without_a_budget_does_not_think(budget: int | None) -> None:
+    """Claude thinks only when asked. A local model with no budget thinks
+    unbounded; Claude has no unbounded mode, so no budget means no thinking."""
     body, result = await _claude(budget)
     assert "thinking" not in body
     assert result.content == "the answer"
-    assert (result.usage.input_tokens, result.usage.output_tokens) == (10, 20)
+
+
+@pytest.mark.parametrize("budget", [1, 512, 1023])
+def test_a_budget_claude_cannot_take_stops_the_run_first(budget: int) -> None:
+    # The API refuses an extended-thinking budget under 1024 tokens; refusing
+    # it here stops the run before its first request.
+    with pytest.raises(ValueError, match="1024"):
+        AnthropicProvider(ProviderConfig("k", "m", thinking_budget=budget))
+
+
+@pytest.mark.parametrize("budget", [8192, 9000])
+def test_a_budget_that_fills_max_tokens_stops_the_run_first(budget: int) -> None:
+    # Thinking counts against max_tokens, and the API wants room left for the
+    # answer.
+    with pytest.raises(ValueError, match="max_tokens"):
+        AnthropicProvider(
+            ProviderConfig("k", "m", max_tokens=8192, thinking_budget=budget)
+        )
+
+
+async def test_a_call_cap_at_or_under_the_budget_is_refused() -> None:
+    with pytest.raises(ValueError, match="max_tokens"):
+        await _claude(2048, max_tokens=2048)
 
 
 # --- Google ---------------------------------------------------------------------
@@ -230,7 +262,7 @@ async def test_unset_gemini_token_counts_read_as_zero(reply: Any) -> None:
     "provider,expected",
     [
         (OpenAIProvider, []),
-        (AnthropicProvider, ["seed", "thinking_budget"]),
+        (AnthropicProvider, ["seed"]),
         (GoogleProvider, ["seed", "thinking_budget"]),
     ],
 )

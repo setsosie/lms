@@ -166,8 +166,8 @@ class LeanProbeRunner:
         verifier's rewrite, at top level, so it sees none of the candidate's
         `open`s and names declarations as `lean_name` gives them.
 
-        Raises OSError/TimeoutError to the caller — gates translate those into
-        INCONCLUSIVE rather than swallowing them.
+        Raises OSError/TimeoutError to the caller rather than swallowing them;
+        each gate says what they mean for its verdict.
         """
         source = self._lean_source(code)
         if epilogue:
