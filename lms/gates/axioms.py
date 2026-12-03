@@ -3,8 +3,10 @@
 Static checks reject `sorry` (and its alias `admit`), new `axiom` declarations
 and `native_decide` in the source; the post-compile check runs `#print axioms`
 on every named declaration and requires the axiom set to stay inside Lean's
-three standard axioms. Numbering per `calibration-program.md` §2, definition
-per `specs/faithfulness_protocol.md` §4 T4.
+three standard axioms. A probe that errors on code the verifier compiled
+fails the audit rather than leaving it inconclusive. Numbering per
+`calibration-program.md` §2, definition per `specs/faithfulness_protocol.md`
+§4 T4.
 """
 
 import re
@@ -43,8 +45,8 @@ class AxiomProber:
         `#print` left in the candidate's own scope prints axiom names
         shortened by its `open`s (`choice` for `Classical.choice`).
 
-        Raises ProbeError when the probe fails to compile or an expected
-        answer is missing — callers map that to INCONCLUSIVE.
+        Raises ProbeError when the probe does not run, fails to compile or
+        leaves an expected answer missing. `AxiomGate` reads that as FAILED.
         """
         targets = {name: self.runner.lean_name(name) for name in full_names}
         probe_lines = "\n".join(f"#print axioms {t}" for t in targets.values())
@@ -172,10 +174,14 @@ class AxiomGate:
         try:
             axiom_sets = await self.prober.probe(code, names)
         except ProbeError as exc:
+            # Gates run only on code the verifier compiled, with this
+            # verifier's toolchain, so a probe that errors on it is a harness
+            # defect. The code is unaudited, and INCONCLUSIVE would promote it.
             return GateResult(
                 gate="T4.axiom_audit",
-                outcome=GateOutcome.INCONCLUSIVE,
-                reason="axiom audit could not run; routed to D4",
+                outcome=GateOutcome.FAILED,
+                reason="axiom audit probe errored on code the verifier "
+                "compiled; not promoted unaudited",
                 detail=str(exc),
             )
         elapsed = time.monotonic() - started
