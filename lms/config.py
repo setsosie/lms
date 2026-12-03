@@ -98,10 +98,12 @@ class ProviderConfig:
     # seed, so two runs against freshly started servers come out identical.
     # The Anthropic and Google APIs take no seed (`settings_not_sent`).
     seed: int | None = None
-    # Most thinking tokens a reply may spend before the server makes the model
-    # answer. None leaves thinking unbounded. Needs a server started with a
-    # reasoning parser; one without refuses every request that carries it.
-    # Not sent to the Anthropic or Google APIs (`settings_not_sent`).
+    # Most thinking tokens a reply may spend before the model must answer.
+    # A local server needs a reasoning parser to take it, and refuses every
+    # request that carries it without one; None leaves thinking unbounded.
+    # Claude gets it as its extended-thinking budget (1024 or more, below
+    # max_tokens); None or 0 means Claude does not think. Not sent to the
+    # Google API (`settings_not_sent`).
     thinking_budget: int | None = None
     request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S
     max_retries: int = DEFAULT_MAX_RETRIES

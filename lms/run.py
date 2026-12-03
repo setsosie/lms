@@ -292,7 +292,8 @@ async def run_experiment(
         sampling_seed: Seed every request is derived from. None draws one;
             either way it is recorded in metadata.json
         thinking_budget: Most thinking tokens any one reply may spend, sent
-            with every request. None leaves thinking unbounded. Recorded in
+            with every request. None leaves a local model's thinking
+            unbounded and keeps Claude from thinking. Recorded in
             metadata.json with the per-request limits
         reset_each_generation: Put the foundation back to its seed before
             every generation after the first (ADR 0003's R9 arm)
@@ -328,7 +329,7 @@ async def run_experiment(
     seed = _sampling_seed(sampling_seed)
     print(f"  Sampling seed: {seed}")
     print(
-        f"  Thinking budget: {'unbounded' if thinking_budget is None else thinking_budget}"
+        f"  Thinking budget: {'none set' if thinking_budget is None else thinking_budget}"
     )
 
     # Create providers
@@ -702,7 +703,7 @@ async def resume_experiment(
     seed = _sampling_seed(sampling_seed)
     print(f"  Sampling seed: {seed}")
     print(
-        f"  Thinking budget: {'unbounded' if thinking_budget is None else thinking_budget}"
+        f"  Thinking budget: {'none set' if thinking_budget is None else thinking_budget}"
     )
 
     # Handle mixed provider mode
@@ -1065,11 +1066,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=_thinking_budget_arg,
         default=None,
         metavar="N",
-        help="Most thinking tokens a reply may spend before the server makes "
-        "the model answer, sent as vLLM's thinking_token_budget (the server "
-        "needs --reasoning-parser). 0 or more. Falls back to "
-        "$LMS_THINKING_BUDGET; with neither, thinking is unbounded. Not kept "
-        "in checkpoints; pass it again with --resume. Recorded in metadata.json",
+        help="Most thinking tokens a reply may spend before the model must "
+        "answer, sent as vLLM's thinking_token_budget (the server needs "
+        "--reasoning-parser) and as Claude's extended-thinking budget (1024 or "
+        "more, below --max-tokens). 0 or more. Falls back to "
+        "$LMS_THINKING_BUDGET; with neither, a local model's thinking is "
+        "unbounded and Claude does not think. Not kept in checkpoints; pass it "
+        "again with --resume. Recorded in metadata.json",
     )
 
     parser.add_argument(

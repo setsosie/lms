@@ -3,11 +3,14 @@
 from typing import cast
 
 import httpx
-from anthropic import AsyncAnthropic, omit
-from anthropic.types import MessageParam
+from anthropic import AsyncAnthropic, Omit, omit
+from anthropic.types import MessageParam, ThinkingConfigParam
 
 from lms.config import ProviderConfig
 from lms.providers.base import BaseLLMProvider, GenerationResponse, Message, TokenUsage
+
+#: The API refuses an extended-thinking budget below this.
+MIN_THINKING_BUDGET = 1024
 
 
 class AnthropicProvider(BaseLLMProvider):
@@ -15,11 +18,8 @@ class AnthropicProvider(BaseLLMProvider):
 
     name: str = "anthropic"
 
-    # The Messages API has no seed parameter. Extended thinking it has, but
-    # the run-wide thinking budget is sized for a local model's reasoning
-    # parser; switching Claude's thinking on with it would change what the
-    # frontier control arm is, so it stays off and the record says so.
-    unsupported_settings = ("seed", "thinking_budget")
+    # The Messages API has no seed parameter.
+    unsupported_settings = ("seed",)
 
     def __init__(self, config: ProviderConfig, timeout: float | None = None) -> None:
         """Initialize the Anthropic provider.
@@ -29,8 +29,21 @@ class AnthropicProvider(BaseLLMProvider):
             timeout: Request timeout in seconds; None takes
                 `config.request_timeout_s`. Replies stream, so it bounds the
                 wait for each chunk, not for the whole reply
+
+        Raises:
+            ValueError: If `config.thinking_budget` is one the API would
+                refuse: under 1024, or not below `config.max_tokens`. Raised
+                here so the run stops before its first request
         """
         super().__init__(config)
+        budget = config.thinking_budget
+        if budget and budget < MIN_THINKING_BUDGET:
+            raise ValueError(
+                f"Claude's thinking budget must be 0 (off) or at least "
+                f"{MIN_THINKING_BUDGET}, got {budget}"
+            )
+        if budget:
+            _check_room_to_answer(budget, config.max_tokens)
         if timeout is None:
             timeout = config.request_timeout_s
         # Use explicit timeout to prevent infinite hangs
@@ -66,6 +79,13 @@ class AnthropicProvider(BaseLLMProvider):
         effective_max_tokens = (
             max_tokens if max_tokens is not None else self.config.max_tokens
         )
+        # Claude thinks only when asked: no budget, or 0, sends the request as
+        # it always was. The budget counts against max_tokens.
+        thinking: ThinkingConfigParam | Omit = omit
+        budget = self.config.thinking_budget
+        if budget:
+            _check_room_to_answer(budget, effective_max_tokens)
+            thinking = {"type": "enabled", "budget_tokens": budget}
 
         # Use async streaming for proper concurrency
         content_parts = []
@@ -77,6 +97,7 @@ class AnthropicProvider(BaseLLMProvider):
             messages=api_messages,
             max_tokens=effective_max_tokens,
             system=system_prompt if system_prompt else omit,
+            thinking=thinking,
         ) as stream:
             # Text deltas only: thinking streams as its own block type.
             async for text in stream.text_stream:
@@ -113,4 +134,13 @@ class AnthropicProvider(BaseLLMProvider):
             usage=usage,
             provider=self.name,
             thinking=thinking_text,
+        )
+
+
+def _check_room_to_answer(budget: int, max_tokens: int) -> None:
+    """Refuse a thinking budget that leaves no room under `max_tokens`."""
+    if budget >= max_tokens:
+        raise ValueError(
+            f"Claude's thinking budget ({budget}) must be below max_tokens "
+            f"({max_tokens}), which it counts against"
         )
