@@ -492,9 +492,40 @@ class TestMergedMeaning:
         )
         assert errors == ""
 
+    def test_a_scoped_line_does_not_reorder_a_later_one(self, tmp_path: Path) -> None:
+        """`universe u in` binds `u` for one command. The later `universe v u` is
+        what `tag` verified under; hoisting the names in first-seen order bound
+        `u v` instead."""
+        _, errors = self._compile(
+            tmp_path,
+            "universe u in\ndef idU (a : Type u) : Type u := a\n\n"
+            "universe v u\n\n"
+            "def tag (α : Type v) (β : Type u) : Type (max v u) := α × β\n\n"
+            "abbrev tagAt := tag.{0, 1}\n\n"
+            "def check : Type 1 := tagAt Nat (ULift Nat)",
+        )
+        assert errors == ""
+
+    def test_each_inner_section_keeps_its_own_order(self, tmp_path: Path) -> None:
+        """Two sections of one artifact bind the same names in opposite orders.
+        One line for the artifact can match only one of them."""
+        _, errors = self._compile(
+            tmp_path,
+            "section A\nuniverse v u\n"
+            "def tagA (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
+            "end A\n\n"
+            "section B\nuniverse u v\n"
+            "def tagB (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
+            "abbrev tagBAt := tagB.{0, 1}\n"
+            "def checkB : Type 1 := tagBAt (ULift Nat) Nat\n"
+            "end B",
+        )
+        assert errors == ""
+
     def test_a_variable_stays_with_its_own_artifact(self, tmp_path: Path) -> None:
         """A `variable` below the first declaration is in no preamble. Left at file
-        level, it binds the next artifact's `f`, and `b` takes it as an argument."""
+        level, it is still in scope at the next artifact's `def f`, which Lean
+        refuses as the name of a section variable."""
         _, errors = self._compile(
             tmp_path,
             "def a : Nat := 1\n\nvariable (f : Nat → Nat)\n\ndef c : Nat := f a",

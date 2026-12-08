@@ -14,7 +14,10 @@ Observed 2026-08-21 in the Sonnet-team simulation. A complete and correct
 added verified.
 """
 
+import re
 from pathlib import Path
+
+import pytest
 
 from lms.artifacts import Artifact, ArtifactType, VerificationStatus
 from lms.foundation import (
@@ -74,8 +77,9 @@ class TestWrapperBindsFoundationUniverses:
         assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in wrapped
 
     def test_universe_line_precedes_namespace(self):
-        """Lean binds universes at top level; inside the namespace is too late
-        for the namespace header itself and reads as a different scope."""
+        """The shared names come before anything of the candidate's, as at the
+        top of its section in the merged file, so its own lines follow them in
+        both."""
         wrapped = wrap(UNDECLARED_UNIVERSES)
         assert wrapped.index("universe ") < wrapped.index("namespace LMS.Foundation")
 
@@ -97,6 +101,15 @@ class TestWrapperBindsFoundationUniverses:
         wrapped = wrap(code)
         assert wrapped.count("universe") == 1
 
+    def test_a_comment_declares_nothing(self):
+        """A docstring line that begins `universe u` binds nothing, so `u` is
+        still supplied. Counting it rejected code the merge accepts."""
+        code = (
+            "/-- A note.\nuniverse u is the object level -/\ndef f (a : Type u) := a\n"
+        )
+        wrapped = wrap(code)
+        assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in wrapped
+
     def test_exotic_universe_names_are_preserved(self):
         """A candidate using a name outside the header keeps its own
         declaration; the header names are added alongside it."""
@@ -112,12 +125,24 @@ class TestVerifierAndFoundationAgree:
         orders a declaration's levels by binding order."""
         assert "universe " not in FoundationFile.FOUNDATION_HEADER
 
-    def test_a_section_binds_what_the_wrapper_bound(self, tmp_path: Path):
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "universe v x\n\ndef f (A : Type v) (B : Type x) : Type (max v x) := A × B",
+            "universe v₁ u\n\ndef f (A : Type v₁) (B : Type u) := A × B",
+            "def plain : Nat := 1\n\nuniverse y x\n\ndef f (A : Type y) (B : Type x) := A × B",
+            "universe u in\ndef idU (a : Type u) : Type u := a\n\n"
+            "universe v u\n\ndef f (A : Type v) (B : Type u) := A × B",
+            "universe x in def idX (a : Type x) : Type x := a\n\n"
+            "universe y x\n\ndef f (A : Type y) (B : Type x) := A × B",
+            "section A\nuniverse v u\ndef f (A : Type v) (B : Type u) := A × B\nend A\n\n"
+            "section B\nuniverse u v\ndef g (A : Type v) (B : Type u) := A × B\nend B",
+        ],
+        ids=["own", "mixed", "below-a-decl", "scoped", "scoped-one-line", "sections"],
+    )
+    def test_a_section_binds_what_the_wrapper_bound(self, tmp_path: Path, code: str):
         """The wrapper and the merge must not drift -- that divergence is the
-        whole defect. Same names, same order."""
-        code = (
-            "universe v x\n\ndef f (A : Type v) (B : Type x) : Type (max v x) := A × B"
-        )
+        whole defect. The same lines, in the same order."""
         foundation = FoundationFile(tmp_path / "F.lean")
         foundation.add_artifact(
             Artifact(
@@ -133,7 +158,13 @@ class TestVerifierAndFoundationAgree:
         foundation.save()
 
         def bindings(text: str) -> list[str]:
-            return [line for line in text.split("\n") if line.startswith("universe ")]
+            """Each `universe` line, cut after a scoping `in`: a one-line
+            `universe u in def f` binds what it binds on two lines."""
+            return [
+                re.sub(r"(\sin)\s.*", r"\1", line.strip())
+                for line in text.split("\n")
+                if line.strip().startswith("universe ")
+            ]
 
         assert bindings(foundation.path.read_text()) == bindings(wrap(code))
 
