@@ -460,3 +460,45 @@ class TestFoundationPreamble:
             "noncomputable section\n\nopen Nat\n\ndef three : Nat := succ 2",
         )
         assert errors == ""
+
+
+class TestMergedMeaning:
+    """An artifact means in the merged module what it meant when it verified alone.
+
+    Each fixture is built so that the meaning it lost would fail the build: a
+    changed meaning that still compiles is what these cases do in a real run.
+    """
+
+    _compile = staticmethod(TestFoundationCollisions._compile)
+
+    def test_header_names_keep_the_order_they_verified_in(self, tmp_path: Path) -> None:
+        """Alone, the verifier binds `w` and then the artifact's `v u`, so `tag.{0, 1}`
+        puts `α` in `Type`. Bound `u v w` by the header, `α` moves to `Type 1`."""
+        _, errors = self._compile(
+            tmp_path,
+            "universe v u\n\n"
+            "def tag (α : Type v) (β : Type u) : Type (max v u) := α × β\n\n"
+            "abbrev tagAt := tag.{0, 1}\n\n"
+            "def check : Type 1 := tagAt Nat (ULift Nat)",
+        )
+        assert errors == ""
+
+    def test_explicit_levels_on_a_class_keep_their_order(self, tmp_path: Path) -> None:
+        _, errors = self._compile(
+            tmp_path,
+            "universe v u\n\n"
+            "class Cat (C : Type u) where\n  Hom : C → C → Type v\n\n"
+            "def homOf (C : Type u) [Cat.{v, u} C] (a b : C) : Type v := Cat.Hom a b",
+        )
+        assert errors == ""
+
+    def test_a_variable_stays_with_its_own_artifact(self, tmp_path: Path) -> None:
+        """A `variable` below the first declaration is in no preamble. Left at file
+        level, it binds the next artifact's `f`, and `b` takes it as an argument."""
+        _, errors = self._compile(
+            tmp_path,
+            "def a : Nat := 1\n\nvariable (f : Nat → Nat)\n\ndef c : Nat := f a",
+            "def f (n : Nat) : Nat := n + 1\n\ndef b : Nat := f 1\n\n"
+            "theorem b_eq : b = 2 := rfl",
+        )
+        assert errors == ""
