@@ -13,7 +13,7 @@ import pytest
 
 from lms.artifacts import Artifact, ArtifactType
 from lms.config import ProviderConfig
-from lms.foundation import FOUNDATION_UNIVERSES, FoundationFile, strip_header_universes
+from lms.foundation import FoundationFile
 from lms.goals import get_goal
 from lms.lean.interface import VerificationStatus
 from lms.lean.mock import MockLeanVerifier
@@ -71,24 +71,6 @@ class TestSeedLoading:
         assert "instance punitCategory" in source
 
 
-class TestStripHeaderUniverses:
-    def test_header_names_are_dropped(self):
-        assert strip_header_universes(["universe u v"]) == []
-
-    def test_non_header_names_are_kept(self):
-        assert strip_header_universes(["universe x"]) == ["universe x"]
-
-    def test_mixed_line_keeps_only_the_exotic_names(self):
-        assert strip_header_universes(["universe u x v"]) == ["universe x"]
-
-    def test_other_lines_pass_through(self):
-        assert strip_header_universes(["def f := 1"]) == ["def f := 1"]
-
-    def test_every_header_universe_is_stripped(self):
-        line = f"universe {' '.join(FOUNDATION_UNIVERSES)}"
-        assert strip_header_universes([line]) == []
-
-
 class TestSetSeed:
     def test_seed_claims_its_declaration_names(self, tmp_path):
         f = FoundationFile(tmp_path / "F.lean")
@@ -137,14 +119,12 @@ class TestSetSeed:
         assert f.entries == []
         assert "`Category`" in (f.rejection_reason("a-1") or "")
 
-    def test_seed_universes_are_normalised_away(self, tmp_path):
-        """The seed sits below the header's `universe u v w`; repeating those
-        names is a duplicate-declaration error in the merged file."""
+    def test_seed_keeps_its_universe_line(self, tmp_path):
+        """No file-level line binds `u v` for it: its own line, in its own
+        section, gives its levels the order it was written with."""
         f = FoundationFile(tmp_path / "F.lean")
         f.set_seed(load_seed())
-        assert not any(
-            line.strip().startswith("universe ") for line in f.seed_source.split("\n")
-        )
+        assert "universe u v" in f.seed_source.split("\n")
 
     def test_seed_imports_are_stripped(self, tmp_path):
         f = FoundationFile(tmp_path / "F.lean")

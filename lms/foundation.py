@@ -34,11 +34,11 @@ _BY_TAIL = re.compile(r"\bby$")
 #: (26Q3-HARN-13).
 FOUNDATION_NAMESPACE = "LMS.Foundation"
 
-#: Universe names the foundation header binds, above its `namespace` line.
-#: `FoundationFile.add_artifact` drops these from an entry's own `universe`
-#: lines on the grounds that they are already in scope at the destination --
-#: so the verifier has to put them in scope too, or it rejects code that would
-#: compile once stored (26Q3-HARN-21).
+#: Universe names every candidate verifies with in scope. The verifier binds
+#: the ones a candidate doesn't declare, above the candidate's own `universe`
+#: lines, and `FoundationFile.save` writes that same binding in the artifact's
+#: section. Lean orders a declaration's levels by binding order, so one
+#: file-level line for everyone would change what `f.{0, 1}` means.
 FOUNDATION_UNIVERSES: tuple[str, ...] = ("u", "v", "w")
 
 
@@ -80,7 +80,7 @@ def declared_universe_order(lines: Iterable[str]) -> list[str]:
 def declared_universe_names(lines: Iterable[str]) -> set[str]:
     """Universe names that a `universe ...` line in `lines` already binds.
 
-    The verifier adds only the header universes a candidate has *not* declared
+    The verifier adds only the shared universes a candidate has *not* declared
     for itself: adding one twice is `error: a universe level named 'u' has
     already been declared`, which is the same class of failure in the opposite
     direction.
@@ -88,28 +88,10 @@ def declared_universe_names(lines: Iterable[str]) -> set[str]:
     return set(declared_universe_order(lines))
 
 
-def strip_header_universes(lines: Iterable[str]) -> list[str]:
-    """Drop universe names the foundation header already binds.
-
-    Inlined text sits below `universe u v w`, so repeating any of those names
-    is `error: a universe level named 'u' has already been declared`. A line
-    binding names the header does *not* cover keeps exactly those, so a seed
-    or artifact using an exotic level still works.
-    """
-    out: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped.startswith("universe "):
-            out.append(line)
-            continue
-        kept = [
-            name
-            for name in _universe_line_names(stripped)
-            if name not in FOUNDATION_UNIVERSES
-        ]
-        if kept:
-            out.append(f"universe {' '.join(kept)}")
-    return out
+def shared_universes_to_bind(declared: Iterable[str]) -> list[str]:
+    """The `FOUNDATION_UNIVERSES` the verifier binds for a candidate declaring `declared`."""
+    own = set(declared)
+    return [name for name in FOUNDATION_UNIVERSES if name not in own]
 
 
 def split_imports(code: str) -> tuple[list[str], list[str]]:
@@ -158,8 +140,10 @@ class FoundationEntry:
         lean_code: Full Lean code for this entry
         generation: Generation when this was added
         author: Agent that created this
-        universes: Universe names its artifact bound beyond the header. On the
-            entry so a rollback or a checkpoint keeps them with what uses them.
+        universes: Universe names its artifact declared, first-declared first.
+            On the entry so a rollback or a checkpoint keeps them with what
+            uses them. Checkpoints from before the header stopped binding
+            `u v w` left those out, and `save` binds them first either way.
         imports: Modules its artifact verified with beyond the header's, for
             the same reason. The saved file imports the union of these.
         context: Its artifact's lines above the artifact's first declaration,
@@ -703,8 +687,6 @@ import Mathlib.Logic.Function.Basic
 import Mathlib.Data.Nat.Basic
 import Mathlib.Algebra.Ring.Basic
 
-universe {" ".join(FOUNDATION_UNIVERSES)}
-
 -- Matches the flags RealLeanVerifier passes to `lean` (STRICTNESS_FLAGS).
 -- An entry is verified standalone and then recompiled here as part of the
 -- library; if the two disagree on autoImplicit, code can pass verification
@@ -767,13 +749,11 @@ end {FOUNDATION_NAMESPACE}
         built on -- which is how `committee_fix_c` ended up with four mutually
         incompatible `Functor`s.
         """
-        # The seed is written below the header's `universe u v w`, so any
-        # header name it rebinds is a duplicate-declaration error. It keeps
-        # its own `universe` line so the file stands alone for review and
-        # standalone compilation; that line is normalised away on install.
+        # The seed keeps its own `universe` line: `save` writes it in a section
+        # of its own, so it binds its levels in the order it was written in.
         _, body = split_imports(source.strip())
         self.seed_imports = self._own_imports(source)
-        self.seed_source = "\n".join(strip_header_universes(body)).strip()
+        self.seed_source = "\n".join(body).strip()
         # `_extract_entries` invents a placeholder entry for code that
         # declares nothing, and a seed of imports alone is no entry.
         self.seed_entries = (
@@ -891,16 +871,14 @@ end {FOUNDATION_NAMESPACE}
         # Remove problematic statements that conflict with Foundation wrapper:
         # - import statements (Lean takes them only at the top of the file,
         #   where `save` writes each entry's)
-        # - universe declarations (the header's, and `save` scopes the rest)
+        # - universe declarations (`save` binds them in the artifact's section)
         # - namespace/end statements (conflict with LMS.Foundation namespace)
         _, body_lines = split_imports(clean_code)
         own_imports = self._own_imports(clean_code)
         own_universes = tuple(
-            name
-            for name in declared_universe_order(
+            declared_universe_order(
                 self._strip_block_comments("\n".join(body_lines)).splitlines()
             )
-            if name not in FOUNDATION_UNIVERSES
         )
         # Commands are recognised with block comments blanked, so a comment
         # line that happens to begin with `end` or `namespace` stays a comment.
@@ -1457,22 +1435,28 @@ Create foundational definitions that future generations can build upon.
         lean_content = self.FOUNDATION_HEADER.replace(last, last + extra, 1)
 
         # The seed goes verbatim, above every agent entry: later entries are
-        # written in insertion order and may depend on it.
+        # written in insertion order and may depend on it. Its section scopes
+        # its universes and `open`s as its own file would; a `scoped` notation
+        # stays active for the namespace after the section ends.
         if self.seed_source:
+            seed_universes = declared_universe_order(
+                self._strip_block_comments(self.seed_source).splitlines()
+            )
             lean_content += (
                 "-- ===== Generation-0 seed (hand-written, not agent output) =====\n"
+                "section\n"
+                f"{self._universe_line(shared_universes_to_bind(seed_universes))}"
                 f"{self.seed_source}\n"
+                "end\n"
                 "-- ===== End seed =====\n"
             )
 
-        # Write each unique entry's code
-        # Group by artifact but only write code for unique definitions
+        # Each artifact gets a section binding the universes it verified under,
+        # in the verifier's order: the shared names it didn't declare, then its
+        # own. The section also ends its `variable` and `open` lines, wherever
+        # they stood, so none reaches the next artifact.
         seen_artifacts: set[str] = set()
         written_names: set[str] = set()
-        seed_universes = declared_universe_names(
-            self._strip_block_comments(self.seed_source).splitlines()
-        )
-        section_open = False
 
         for entry in self.entries:
             # Skip if this definition name was already written
@@ -1480,20 +1464,15 @@ Create foundational definitions that future generations can build upon.
                 continue
 
             if entry.artifact_id not in seen_artifacts:
-                seen_artifacts.add(entry.artifact_id)
-                if section_open:
+                if seen_artifacts:
                     lean_content += "end\n"
-                    section_open = False
+                seen_artifacts.add(entry.artifact_id)
                 lean_content += f"\n-- From {entry.artifact_id} (gen {entry.generation}, {entry.author})\n"
-                # Scoped to the artifact, not hoisted to the header: two
-                # artifacts may pick the same name, and a later `def f.{u₁}`
-                # fails if `u₁` is already bound around it.
-                universes = [n for n in entry.universes if n not in seed_universes]
-                if universes or entry.context:
-                    lean_content += "section\n"
-                    section_open = True
-                if universes:
-                    lean_content += f"universe {' '.join(universes)}\n"
+                lean_content += "section\n"
+                lean_content += self._universe_line(
+                    shared_universes_to_bind(entry.universes)
+                )
+                lean_content += self._universe_line(entry.universes)
                 lean_content += "".join(f"{line}\n" for line in entry.context)
 
             # Write only this entry's code
@@ -1501,7 +1480,7 @@ Create foundational definitions that future generations can build upon.
             lean_content += "\n"
             written_names.add(entry.name)
 
-        if section_open:
+        if seen_artifacts:
             lean_content += "end\n"
 
         lean_content += self.FOUNDATION_FOOTER
@@ -1509,6 +1488,12 @@ Create foundational definitions that future generations can build upon.
         # Write Lean file
         atomic_write_text(self.path, lean_content)
         self.save_metadata(self.path.with_suffix(".json"))
+
+    @staticmethod
+    def _universe_line(names: Iterable[str]) -> str:
+        """`universe` binding `names` in order, as a line; nothing for no names."""
+        names = list(names)
+        return f"universe {' '.join(names)}\n" if names else ""
 
     def save_metadata(self, metadata_path: Path) -> None:
         """Write the state `load` rebuilds from: entries, ids and the seed.

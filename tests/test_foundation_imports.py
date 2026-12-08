@@ -70,10 +70,10 @@ class TestEntries:
         lines = saved(foundation).splitlines()
 
         assert foundation.entries[0].imports == (CAT,)
-        assert lines.index(f"import {CAT}") < lines.index("universe u v w")
+        assert lines.index(f"import {CAT}") < lines.index("namespace LMS.Foundation")
         assert not any(
             x.strip().startswith("import")
-            for x in lines[lines.index("universe u v w") :]
+            for x in lines[lines.index("namespace LMS.Foundation") :]
         )
 
     def test_the_union_is_deduplicated_and_sorted(self, tmp_path: Path) -> None:

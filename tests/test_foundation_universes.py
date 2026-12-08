@@ -5,9 +5,11 @@ so `universe u₁ u₂` verified alone and then failed the merged module with
 `unknown universe level`. A failed build rolls back the whole generation, so one
 agent's choice of level names cost every other agent's work.
 
-Each artifact's names are bound in a `section` of its own rather than in the
-header: a header binding would break a later artifact that names the level
-explicitly (`def foo.{u₁}`), and two artifacts may pick the same name.
+Each artifact's names, after the shared ones it didn't declare, are bound in a
+`section` of its own, in the order the verifier bound them. A file-level
+binding would break a later artifact that names the level explicitly
+(`def foo.{u₁}`), two artifacts may pick the same name, and Lean orders a
+declaration's levels by the order they were bound in.
 """
 
 from __future__ import annotations
@@ -58,15 +60,18 @@ class TestBinding:
 
         lines = saved(foundation).splitlines()
 
-        assert lines.count("section") == 2
-        assert lines.count("end") == 2
+        assert lines.count("section") == 3
+        assert lines.count("end") == 3
         assert lines.index("end") < lines.index("universe u₁")
         # The section closes before the artifact that names the level itself.
-        assert max(i for i, x in enumerate(lines) if x == "end") < next(
+        explicit = next(
             i for i, x in enumerate(lines) if x.startswith("def explicitLevel")
         )
+        assert "end" in lines[lines.index("universe u₁") : explicit]
 
-    def test_a_header_name_is_not_bound_again(self, tmp_path: Path) -> None:
+    def test_a_shared_name_is_bound_where_the_artifact_bound_it(
+        self, tmp_path: Path
+    ) -> None:
         foundation = FoundationFile(tmp_path / "Foundation.lean")
         foundation.add_artifact(
             artifact("a", "universe u u₁\n\ndef f (A : Type u) (B : Type u₁) := A × B")
@@ -74,27 +79,35 @@ class TestBinding:
 
         lines = saved(foundation).splitlines()
 
-        assert "universe u₁" in lines
-        assert "universe u u₁" not in lines
+        assert lines.index("universe v w") < lines.index("universe u u₁")
 
-    def test_an_artifact_with_no_names_of_its_own_gets_no_section(
+    def test_the_shared_names_it_did_not_declare_come_first(
         self, tmp_path: Path
     ) -> None:
+        """As the verifier binds them: above the candidate's own lines."""
         foundation = FoundationFile(tmp_path / "Foundation.lean")
         foundation.add_artifact(artifact("a", "universe u\n\ndef f : Nat := 1"))
         foundation.add_artifact(artifact("b", PLAIN))
 
-        assert "section" not in saved(foundation).splitlines()
+        lines = saved(foundation).splitlines()
 
-    def test_a_name_the_seed_binds_is_not_bound_again(self, tmp_path: Path) -> None:
+        assert lines.count("section") == 2
+        assert lines.index("universe v w") < lines.index("universe u")
+        assert "universe u v w" in lines
+
+    def test_a_name_the_seed_binds_is_bound_again_in_its_own_section(
+        self, tmp_path: Path
+    ) -> None:
+        """An artifact verifies importing the seed, and an import carries no
+        `universe` binding."""
         foundation = FoundationFile(tmp_path / "Foundation.lean")
         foundation.set_seed("universe u₁\n\ndef seeded (A : Type u₁) := A")
         foundation.add_artifact(artifact("a", SAME_NAME))
 
         lines = saved(foundation).splitlines()
 
-        assert lines.count("universe u₁") == 1
-        assert "section" not in lines
+        assert lines.count("universe u₁") == 2
+        assert lines.count("section") == 2
 
 
 class TestOrder:
@@ -125,7 +138,9 @@ class TestOrder:
 class TestScopedLine:
     """`universe u in` scopes one command, and `in` is not a level name."""
 
-    def test_a_header_name_needs_no_section(self, tmp_path: Path) -> None:
+    def test_a_shared_name_is_bound_as_the_verifier_bound_it(
+        self, tmp_path: Path
+    ) -> None:
         foundation = FoundationFile(tmp_path / "Foundation.lean")
         foundation.add_artifact(
             artifact("a", "universe u in\ndef f (A : Type u) : A → A := fun a => a")
@@ -133,7 +148,7 @@ class TestScopedLine:
 
         lines = saved(foundation).splitlines()
 
-        assert "section" not in lines
+        assert lines.index("universe v w") < lines.index("universe u")
         assert "universe in" not in lines
 
     def test_an_exotic_name_is_bound(self, tmp_path: Path) -> None:
@@ -180,9 +195,9 @@ class TestComments:
             artifact("a", "/-- A note.\nuniverse of discourse\n-/\ndef f : Nat := 1")
         )
 
-        text = saved(foundation)
+        lines = saved(foundation).splitlines()
 
-        assert "section" not in text.splitlines()
+        assert lines.count("universe of discourse") == 1
         assert foundation.entries[0].universes == ()
 
 

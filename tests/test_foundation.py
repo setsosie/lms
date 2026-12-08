@@ -834,21 +834,15 @@ structure Cat where
 
         content = foundation.path.read_text()
 
-        # Header should have universe declarations
-        assert "universe u v w" in content
-
-        # But artifact section should not have duplicate
-        namespace_pos = content.find("namespace LMS.Foundation")
-        after_namespace = content[namespace_pos:]
-        # Count universe lines after namespace - should be 0
-        universe_lines_after = [
-            line
-            for line in after_namespace.split("\n")
-            if line.strip().startswith("universe ")
+        # The artifact's line is bound once, in its section, above its entries
+        # rather than inside one.
+        lines = content.split("\n")
+        assert [line for line in lines if line.startswith("universe ")] == [
+            "universe u v w"
         ]
-        assert len(universe_lines_after) == 0, (
-            f"Found universe declarations after namespace: {universe_lines_after}"
-        )
+        assert lines.index("section") < lines.index("universe u v w")
+        assert lines.index("universe u v w") < lines.index("structure Cat where")
+        assert "universe" not in foundation.entries[0].lean_code
 
     def test_extracts_indented_definitions(self, tmp_path: Path):
         """Foundation extracts definitions with leading whitespace."""

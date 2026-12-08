@@ -1,10 +1,11 @@
 """The verifier must bind the same universes the foundation does (26Q3-HARN-21).
 
-`FoundationFile.add_artifact` strips an entry's own `universe` lines because
-the foundation header already binds `u v w` above its `namespace`. The verifier
-wrapped candidates in the namespace *without* those universes, so it was
-strictly stricter than the destination: code that would compile once stored was
-rejected at verification.
+`FoundationFile.add_artifact` stripped an entry's own `universe` lines because
+the foundation header bound `u v w` above its `namespace`. The verifier wrapped
+candidates in the namespace *without* those universes, so it was strictly
+stricter than the destination: code that would compile once stored was
+rejected at verification. The header now binds none, and each artifact's
+section binds what the wrapper bound.
 
 Observed 2026-08-21 in the Sonnet-team simulation. A complete and correct
 `IsPullback` plus a uniqueness-up-to-iso theorem failed on
@@ -13,6 +14,9 @@ Observed 2026-08-21 in the Sonnet-team simulation. A complete and correct
 added verified.
 """
 
+from pathlib import Path
+
+from lms.artifacts import Artifact, ArtifactType, VerificationStatus
 from lms.foundation import (
     FOUNDATION_UNIVERSES,
     FoundationFile,
@@ -103,15 +107,35 @@ class TestWrapperBindsFoundationUniverses:
 
 
 class TestVerifierAndFoundationAgree:
-    def test_header_declares_exactly_the_shared_constant(self):
-        """The header and the wrapper must not drift -- that divergence is the
-        whole defect. Both read `FOUNDATION_UNIVERSES`."""
-        header = FoundationFile.FOUNDATION_HEADER
-        assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in header
+    def test_the_header_binds_no_universe(self):
+        """A file-level binding comes before every artifact's own, and Lean
+        orders a declaration's levels by binding order."""
+        assert "universe " not in FoundationFile.FOUNDATION_HEADER
 
-    def test_header_binds_universes_above_its_namespace(self):
-        header = FoundationFile.FOUNDATION_HEADER
-        assert header.index("universe ") < header.index("namespace LMS.Foundation")
+    def test_a_section_binds_what_the_wrapper_bound(self, tmp_path: Path):
+        """The wrapper and the merge must not drift -- that divergence is the
+        whole defect. Same names, same order."""
+        code = (
+            "universe v x\n\ndef f (A : Type v) (B : Type x) : Type (max v x) := A × B"
+        )
+        foundation = FoundationFile(tmp_path / "F.lean")
+        foundation.add_artifact(
+            Artifact(
+                id="a",
+                type=ArtifactType.DEFINITION,
+                natural_language="test",
+                lean_code=code,
+                created_by="agent-0",
+                generation=0,
+                status=VerificationStatus.VERIFIED_LEAN,
+            )
+        )
+        foundation.save()
+
+        def bindings(text: str) -> list[str]:
+            return [line for line in text.split("\n") if line.startswith("universe ")]
+
+        assert bindings(foundation.path.read_text()) == bindings(wrap(code))
 
     def test_every_header_universe_is_supplied_by_the_wrapper(self):
         """The property that makes verification and storage agree: anything the

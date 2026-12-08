@@ -7,9 +7,9 @@ artifacts and kept none of them: every one opened with `open CategoryTheory`,
 module failed on `Unknown identifier S`, and on `⥤` and `≫` outside the
 namespace that scopes that notation.
 
-Each artifact's lines before its first declaration are written in a `section`
-of its own, so one artifact's variables can't reach another's entries. The
-core-Lean compile checks are in `tests/test_lean_real.py`.
+Each artifact is written in a `section` of its own, its lines before its first
+declaration included, so one artifact's variables can't reach another's
+entries. The core-Lean compile checks are in `tests/test_lean_real.py`.
 """
 
 from __future__ import annotations
@@ -105,26 +105,35 @@ class TestThePreambleIsWritten:
 
         assert block(text, "a") == [
             "section",
+            "universe u v w",
             "variable (n : Nat)",
             "def addN (m : Nat) : Nat := n + m",
             "end",
         ]
         assert block(text, "b") == [
             "section",
+            "universe u v w",
             "variable (n : String)",
             "def lenN : Nat := n.length",
             "end",
         ]
 
-    def test_an_artifact_with_nothing_above_its_entries_is_written_as_before(
+    def test_an_artifact_with_nothing_above_its_entries_gets_a_section_too(
         self, tmp_path: Path
     ) -> None:
+        """A `variable` below its first declaration would otherwise reach the next
+        artifact's entries."""
         foundation = FoundationFile(tmp_path / "Foundation.lean")
         foundation.add_artifact(
             artifact("plain", "-- a note\n\ndef plainDef : Nat := 1")
         )
 
-        assert block(saved(foundation), "plain") == ["def plainDef : Nat := 1"]
+        assert block(saved(foundation), "plain") == [
+            "section",
+            "universe u v w",
+            "def plainDef : Nat := 1",
+            "end",
+        ]
 
     def test_lines_between_entries_stay_with_them(self, tmp_path: Path) -> None:
         code = "open Nat\n\ndef one : Nat := succ zero\n\nvariable (k : Nat)\n\ndef addK : Nat := k + one"
@@ -133,6 +142,7 @@ class TestThePreambleIsWritten:
 
         assert block(saved(foundation), "a") == [
             "section",
+            "universe u v w",
             "open Nat",
             "def one : Nat := succ zero",
             "variable (k : Nat)",
@@ -149,6 +159,7 @@ class TestThePreambleIsWritten:
 
         assert block(saved(foundation), "a") == [
             "section",
+            "universe u v w",
             "open Nat",
             "def one : Nat := succ zero",
             "end",
@@ -168,6 +179,7 @@ class TestScopes:
 
         assert block(saved(foundation), "a") == [
             "section",
+            "universe u v w",
             "section Inner",
             "variable (k : Nat)",
             "def addK (m : Nat) : Nat := k + m",
@@ -182,6 +194,7 @@ class TestScopes:
 
         assert block(saved(foundation), "a") == [
             "section",
+            "universe u v w",
             "noncomputable section",
             "section Named",
             "def three : Nat := 3",
@@ -211,7 +224,7 @@ def checked_lines(code: str) -> list[str]:
     """The artifact's lines that must reach the foundation verbatim.
 
     Leaves out what the merge drops on purpose: imports (hoisted to the
-    header), `universe` lines (bound by the header or the artifact's section)
+    header), `universe` lines (bound in the artifact's section)
     and namespaces with the `end` that closes them.
     """
     masked = FoundationFile.BLOCK_COMMENT_PATTERN.sub(
