@@ -8,6 +8,11 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 set -e
 
-# TODO: fill in checks once the approach is chosen.
+grep -q "def shared_universes_to_bind" lms/foundation.py
+grep -q "class TestMergedMeaning" tests/test_lean_real.py
+
+uv run pytest tests/test_foundation_universes.py tests/test_verify_universes.py \
+    tests/test_foundation_preamble.py tests/test_seed.py -q
+uv run pytest tests/test_lean_real.py -k "MergedMeaning or FoundationUniverses" -q
 
 echo "26Q4-HARN-19: verification passed"
