@@ -46,8 +46,9 @@ time.
 
 | Metric | Value |
 |--------|-------|
-| Committed points | 7 |
-| Delivered | 0 of 7 |
+| Committed points | 11 |
+| Delivered | 10 of 11 committed (HARN-13, -15, -19, -24); found work 10 more (CHORE-06, -07, HARN-29, -30, -31) |
+| Server runs | batches q2, q3, q4, q5 and the §7 density run read |
 | Human read | D4 queue, 37 + 10 statements, unpointed |
 | Stretch | 0 |
 | Window | 2026-12-08 → 2026-12-19 |
@@ -68,11 +69,18 @@ Carried from Sprint 5.
 
 | Task | Points | Priority | Epic | Status | PR / Branch | Notes |
 |------|--------|----------|------|--------|-------------|-------|
+
+| 26Q4-HARN-13: Decide what a decisive N1 means at Gate 4 | 2 | HIGH | HARN | ✅ DONE | #111 | Before the freeze. **Option (a) chosen 2026-11-18:** during calibration no N1 counts without D4 review. Built in #111: Gate 4 now passes nothing on its own (the card's "choice working"). D4 verdicts, written per run in `review_log.json`, are what count, so CVFN and every Phase C arm read 0 until they exist |
+| 26Q4-HARN-15: Name search can't read N0 without checking the statement | 3 | HIGH | HARN | ✅ DONE | #118 | Before the freeze. **Option (c) chosen 2026-11-18:** a name or Loogle hit reads INCONCLUSIVE now; N0 on Lean confirmation is a later card. All 10 control N0s came from name search, so D3's bar likely becomes "decisive N1 = 0". The card's Notes record a neighbouring `.{u}` label-token leak from #82's review |
+| 26Q4-HARN-19: The merged foundation means what each artifact verified alone | 3 | HIGH | HARN | ✅ DONE | #128 | Before the freeze. **Section approach chosen 2026-11-18:** each artifact's own `section` carries its universe context, extending `26Q4-HARN-31`'s (#107). Starts after #105 and #107 merge |
+| 26Q4-HARN-20: A search that fails reads as unavailable instead of raising | 1 | MEDIUM | HARN | 🔲 PENDING | #120? | #120 (audit, merged 2026-12-01) says it carries this card's fix. The card's user story and criteria are still template text; held until the card says what done means |
+| 26Q4-HARN-24: A tag closes only on an artifact that is that tag's statement | 2 | HIGH | HARN | ✅ DONE | #110 | From r6 (batch q1). Rule A (name match) chosen 2026-11-13; spec in the card. A renamed `Category` still passes rule A on 20 of track B's 40 tags; the coverage read (`-32`/`-33`) is what catches it |
+| 26Q3-HARN-25: Proof sketches become open leaves | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Phase C preparation |
+| 26Q3-HARN-28: Theorem cards and statement pinning | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Holds the ANT arc → goal converter; no ANT goal exists without it |
 | 26Q4-HARN-32: A verified artifact is read against its statement, part by part | 3 | HIGH | HARN | 🔲 PENDING | — | From batch q4's D4 partial credit on 003T. Before the freeze |
 | 26Q4-HARN-33: A statement covered in part stays open, and the next group extends it | 3 | HIGH | HARN | 🔲 PENDING | — | Needs `-32` and `-24`. Before the freeze |
-| 26Q4-HARN-20: A search that fails reads as unavailable instead of raising | 1 | MEDIUM | HARN | 🔲 PENDING | #120? | #120 (audit, merged 2026-12-01) says it carries this card's fix. The card's user story and criteria are still template text; held until the card says what done means |
-| 26Q3-HARN-25: Proof sketches become open leaves | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Phase C preparation |
-| 26Q3-HARN-28: Theorem cards and statement pinning | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Holds the ANT arc → goal converter |
+
+## Planned
 
 **Committed: 7 pts** (HARN-32 3, -33 3, -20 1).
 
@@ -137,6 +145,37 @@ the planning tooling). Cards for this sprint live under
   7 committed points: the slice decision and the freeze with `-32`/`-33`. The
   user chose this on 2026-12-08; Gate B + Phase C move to the Sprint 7
   pre-lock, and every later sprint moves back one.
+  
+- **2026-12-08** — 1 row reconciled from merged PRs: `26Q4-HARN-19` (#128, merged
+  2026-12-09 UTC) ✅, committed 7 → 10 of 11 pts. The user deferred three cases a section
+  can't fix (shadowing, an instance leak, a stripped namespace binding another artifact's
+  declaration); issue #127 stays open for them. #125 merged. `26Q4-HARN-20`, `-32` and
+  `-33` held at 🔲.
+
+- **2026-12-02** — 3 rows reconciled from merged PRs: `26Q4-HARN-15` (#118) ✅, committed
+  4 → 7 of 11 pts; found work `26Q4-CHORE-07` (#112) ✅, 10 pts; batch q5 read (#115).
+  `26Q4-HARN-20` held: #120 carries its fix, but the card has no criteria yet. Outside the
+  table, the 2026-11-29 harness audit landed as #119–#124 (2026-12-01..02), and #125
+  (open) records two of its decisions: an axiom probe that errors on compiled code fails,
+  and `--thinking-budget` turns on Claude's thinking. The third, Track B's 026E before
+  026D, is agreed and not yet made.
+
+- **2026-11-22** — 6 tasks reconciled from merged PRs: `26Q4-HARN-13` (#111) and `-24` (#110)
+  ✅, committed 0 → 4 of 11 pts; found work `26Q4-CHORE-06`, `HARN-29`, `-30`, `-31`
+  (#104–#107) ✅, 8 pts. `26Q4-CHORE-07` in review (#112). Batch q4's write-up is #113; batch
+  q5 (§7 density, 48 track-B runs three to a GPU, MTP retry) is ready at main `68345cb6`.
+
+- **2026-11-18** — Batch q2, q3 and q4 read. Their fixes are found-work,
+  in review as #104–#107. The user chose rules for `26Q4-HARN-13` (a), `-15`
+  (c) and `-19` (section). From q4's D4 call came `26Q4-HARN-32`/`-33`, found
+  work after the committed scope, and the freeze waits on them if they land by
+  2026-11-27.
+
+- **2026-11-13** — Sprint 4 closed at 38/58 pts (committed 3/3), measured but
+  not decided, archived to `archive/sprint-04-26Q4-01.md`. Sprint 5 opened
+  2026-11-16 → 2026-11-27 at 11 committed points: the slice decision and the
+  before-freeze cards. Gate B + Phase C move to the Sprint 6 pre-lock with
+  `26Q3-HARN-25` and `-28`.
 
 ---
 
