@@ -513,12 +513,27 @@ class TestMergedMeaning:
             tmp_path,
             "section A\nuniverse v u\n"
             "def tagA (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
+            "abbrev tagAAt := tagA.{0, 1}\n"
+            "def checkA : Type 1 := tagAAt Nat (ULift Nat)\n"
             "end A\n\n"
             "section B\nuniverse u v\n"
             "def tagB (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
             "abbrev tagBAt := tagB.{0, 1}\n"
             "def checkB : Type 1 := tagBAt (ULift Nat) Nat\n"
             "end B",
+        )
+        assert errors == ""
+
+    def test_a_universe_ends_with_the_namespace_that_holds_it(
+        self, tmp_path: Path
+    ) -> None:
+        """Alone, `end A` ends the `universe x` inside it, so `namespace B` may
+        bind `x` again. With only the namespace lines deleted, the second line
+        declares `x` twice."""
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A\nuniverse x\ndef f (α : Type x) : Type x := α\nend A\n\n"
+            "namespace B\nuniverse x\ndef g (α : Type x) : Type x := α\nend B",
         )
         assert errors == ""
 

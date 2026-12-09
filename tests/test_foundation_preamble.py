@@ -167,9 +167,12 @@ class TestThePreambleIsWritten:
 
 
 class TestScopes:
-    def test_a_namespace_and_its_end_go_and_a_section_and_its_end_stay(
+    def test_a_namespace_is_written_as_a_section_and_a_section_stays(
         self, tmp_path: Path
     ) -> None:
+        """Entries live in the foundation's namespace, so an artifact's own goes.
+        What it scoped still ends where it did: a `universe`, `variable` or
+        `open` inside `namespace Outer` ends at `end Outer` alone."""
         code = (
             "namespace Outer\nsection Inner\nvariable (k : Nat)\n\n"
             "def addK (m : Nat) : Nat := k + m\n\nend Inner\nend Outer"
@@ -180,10 +183,57 @@ class TestScopes:
         assert block(saved(foundation), "a") == [
             "section",
             "universe u v w",
+            "section",
             "section Inner",
             "variable (k : Nat)",
             "def addK (m : Nat) : Nat := k + m",
             "end Inner",
+            "end",
+            "end",
+        ]
+
+    def test_a_universe_in_a_namespace_stays_in_its_section(
+        self, tmp_path: Path
+    ) -> None:
+        code = (
+            "namespace A\nuniverse x\ndef f (α : Type x) : Type x := α\nend A\n"
+            "namespace B\nuniverse x\ndef g (α : Type x) : Type x := α\nend B"
+        )
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(artifact("a", code))
+
+        assert block(saved(foundation), "a") == [
+            "section",
+            "universe u v w",
+            "section",
+            "universe x",
+            "def f (α : Type x) : Type x := α",
+            "end",
+            "section",
+            "universe x",
+            "def g (α : Type x) : Type x := α",
+            "end",
+            "end",
+        ]
+
+    def test_the_prompts_namespace_leaves_no_end_of_the_foundations_own(
+        self, tmp_path: Path
+    ) -> None:
+        """The prompt teaches `namespace LMS.Foundation`. Its `end LMS.Foundation`
+        inside the file would read as the footer to anything scanning for it."""
+        code = "namespace LMS.Foundation\n\ndef one : Nat := 1\n\nend LMS.Foundation"
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(artifact("a", code))
+
+        text = saved(foundation)
+
+        assert text.count("end LMS.Foundation") == 1
+        assert block(text, "a") == [
+            "section",
+            "universe u v w",
+            "section",
+            "def one : Nat := 1",
+            "end",
             "end",
         ]
 
@@ -203,6 +253,23 @@ class TestScopes:
             "end",
         ]
 
+    def test_a_namespace_the_artifact_leaves_open_is_closed(
+        self, tmp_path: Path
+    ) -> None:
+        code = "namespace Open\n\nuniverse x\n\ndef three : Nat := 3"
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(artifact("a", code))
+
+        assert block(saved(foundation), "a") == [
+            "section",
+            "universe u v w",
+            "section",
+            "universe x",
+            "def three : Nat := 3",
+            "end",
+            "end",
+        ]
+
     def test_a_comment_line_that_reads_like_a_command_is_kept(
         self, tmp_path: Path
     ) -> None:
@@ -217,15 +284,15 @@ class TestScopes:
 
         assert "end of the story" in lines
         assert "namespace trick -/" in lines
-        assert "end N" not in lines
+        assert lines[-2:] == ["end", "end"]
 
 
 def checked_lines(code: str) -> list[str]:
     """The artifact's lines that must reach the foundation verbatim.
 
-    Leaves out what the merge drops on purpose: imports (hoisted to the
-    header), `universe` lines (bound in the artifact's section)
-    and namespaces with the `end` that closes them.
+    Leaves out imports, which go to the header. `namespace X` and the `end`
+    that closes it are written as `section` and `end`, and a one-line
+    `universe u in def f` as two lines, each half verbatim.
     """
     masked = FoundationFile.BLOCK_COMMENT_PATTERN.sub(
         lambda m: re.sub(r"[^\n]", " ", m.group()), code
@@ -234,15 +301,21 @@ def checked_lines(code: str) -> list[str]:
     kept = []
     for line, bare in zip(code.splitlines(), masked.splitlines(), strict=True):
         s = bare.strip()
-        if not s or s.startswith(("--", "import ", "universe ")):
+        if not s or s.startswith(("--", "import ")):
+            continue
+        scoped = re.match(r"(universe\s.*?\sin)\s+(\S.*)", line.strip())
+        if scoped:
+            kept.extend(scoped.groups())
             continue
         if s.startswith("namespace "):
             namespaces.append(True)
+            kept.append("section")
             continue
         if re.match(r"(noncomputable\s+)?section\b", s):
             namespaces.append(False)
         elif re.match(r"end\b", s):
             if namespaces.pop():
+                kept.append("end")
                 continue
         kept.append(line.strip())
     return kept

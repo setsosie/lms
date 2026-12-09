@@ -909,8 +909,8 @@ def NatTrans.identity : NatTrans := { app := Nat }""",
         assert "NatTrans" in names, f"Expected NatTrans in {names}"
         assert "NatTrans.identity" in names, f"Expected NatTrans.identity in {names}"
 
-    def test_removes_namespace_and_end_statements(self, tmp_path: Path):
-        """Foundation removes namespace/end statements that conflict with wrapper."""
+    def test_writes_a_namespace_as_a_section(self, tmp_path: Path):
+        """An artifact's own namespace goes: its entries live in the foundation's."""
         foundation = FoundationFile(tmp_path / "LMS" / "Foundation.lean")
 
         # Code with namespace that would break the Foundation namespace
@@ -936,9 +936,9 @@ end Category""",
 
         content = foundation.path.read_text()
 
-        # namespace/end statements should be stripped
         assert "namespace Category" not in content
         assert "end Category" not in content
+        assert "universe u v w\nsection\nstructure Cat" in content
 
         # But the actual definitions should be there
         assert "structure Cat" in content
