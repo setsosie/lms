@@ -10,7 +10,7 @@
 | **Priority** | HIGH |
 | **Status** | 🔲 PENDING |
 | **Branch** | `26Q4-SPG-01-soft-prompt-washout-probe` |
-| **Dependencies** | None to build. Runs in Sprint 8 |
+| **Dependencies** | None to build. Runs in Sprint 10 |
 | **PR Size Target** | <400 lines (max 800) |
 | **Parts** | single PR |
 
