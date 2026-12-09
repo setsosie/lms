@@ -298,6 +298,22 @@ class FoundationEntry:
             first in cls.FOREIGN_TOKENS or first.split(":", 1)[0] in cls.FOREIGN_TOKENS
         )
 
+    @staticmethod
+    def is_scope_line(text: str) -> bool:
+        """Whether `text` only scopes or binds levels: `section`, `end`, `universe`.
+
+        The merge writes these to keep what an artifact scoped as it was. They
+        declare nothing, so an agent shown one as context, or as the line a
+        code entry begins with, learns nothing it can use.
+        """
+        return bool(
+            re.match(r"(?:(?:noncomputable\s+)?section|end|universe)(?:\s|$)", text)
+        )
+
+    def shown_context(self) -> list[str]:
+        """The artifact's lines above its declarations that an agent is shown."""
+        return [line for line in self.context if not self.is_scope_line(line.strip())]
+
     def _code(self) -> str:
         """`lean_code` with leading comments and own-line attributes removed.
 
@@ -355,7 +371,7 @@ class FoundationEntry:
         """
         for line in self._code().splitlines():
             text = self._strip_line_comment(line.strip())
-            if not text:
+            if not text or self.is_scope_line(text):
                 continue
             _, assign = self._scan_for_assign(text, 0)
             if assign is not None:
@@ -1357,7 +1373,7 @@ Create foundational definitions that future generations can build upon.
                 "",
             ]
 
-        if any(entry.context for entry in self.entries):
+        if any(entry.shown_context() for entry in self.entries):
             lines += [
                 "Some definitions are listed `under:` the `open` and `variable` "
                 "lines they were written with. Each `variable` binder a "
@@ -1380,7 +1396,7 @@ Create foundational definitions that future generations can build upon.
         rendered = 0
         truncated = 0
         # An artifact's context is shown once, above its first entry shown.
-        shown_context: set[str] = set()
+        context_shown_for: set[str] = set()
         for gen in sorted(by_gen.keys()):
             gen_entries = by_gen[gen]
             lines.append(f"── Generation {gen} ──")
@@ -1413,10 +1429,11 @@ Create foundational definitions that future generations can build upon.
 
                 # Without its `variable` lines a signature names binders that
                 # appear nowhere, such as `S` and `p` in `{X Y : S}`.
-                if entry.context and entry.artifact_id not in shown_context:
-                    shown_context.add(entry.artifact_id)
+                context = entry.shown_context()
+                if context and entry.artifact_id not in context_shown_for:
+                    context_shown_for.add(entry.artifact_id)
                     lines.append("  under:")
-                    lines.extend(f"    {line.strip()}" for line in entry.context)
+                    lines.extend(f"    {line.strip()}" for line in context)
                 lines.append(f"  {header}")
 
                 # The rest of the API surface, with types. Names alone hide
