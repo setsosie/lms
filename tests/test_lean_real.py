@@ -460,3 +460,111 @@ class TestFoundationPreamble:
             "noncomputable section\n\nopen Nat\n\ndef three : Nat := succ 2",
         )
         assert errors == ""
+
+
+class TestMergedMeaning:
+    """An artifact means in the merged module what it meant when it verified alone.
+
+    Each fixture is built so that the meaning it lost would fail the build: a
+    changed meaning that still compiles is what these cases do in a real run.
+    """
+
+    _compile = staticmethod(TestFoundationCollisions._compile)
+
+    def test_header_names_keep_the_order_they_verified_in(self, tmp_path: Path) -> None:
+        """Alone, the verifier binds `w` and then the artifact's `v u`, so `tag.{0, 1}`
+        puts `α` in `Type`. Bound `u v w` by the header, `α` moves to `Type 1`."""
+        _, errors = self._compile(
+            tmp_path,
+            "universe v u\n\n"
+            "def tag (α : Type v) (β : Type u) : Type (max v u) := α × β\n\n"
+            "abbrev tagAt := tag.{0, 1}\n\n"
+            "def check : Type 1 := tagAt Nat (ULift Nat)",
+        )
+        assert errors == ""
+
+    def test_explicit_levels_on_a_class_keep_their_order(self, tmp_path: Path) -> None:
+        _, errors = self._compile(
+            tmp_path,
+            "universe v u\n\n"
+            "class Cat (C : Type u) where\n  Hom : C → C → Type v\n\n"
+            "def homOf (C : Type u) [Cat.{v, u} C] (a b : C) : Type v := Cat.Hom a b",
+        )
+        assert errors == ""
+
+    def test_a_scoped_line_does_not_reorder_a_later_one(self, tmp_path: Path) -> None:
+        """`universe u in` binds `u` for one command. The later `universe v u` is
+        what `tag` verified under; hoisting the names in first-seen order bound
+        `u v` instead."""
+        _, errors = self._compile(
+            tmp_path,
+            "universe u in\ndef idU (a : Type u) : Type u := a\n\n"
+            "universe v u\n\n"
+            "def tag (α : Type v) (β : Type u) : Type (max v u) := α × β\n\n"
+            "abbrev tagAt := tag.{0, 1}\n\n"
+            "def check : Type 1 := tagAt Nat (ULift Nat)",
+        )
+        assert errors == ""
+
+    def test_each_inner_section_keeps_its_own_order(self, tmp_path: Path) -> None:
+        """Two sections of one artifact bind the same names in opposite orders.
+        One line for the artifact can match only one of them."""
+        _, errors = self._compile(
+            tmp_path,
+            "section A\nuniverse v u\n"
+            "def tagA (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
+            "abbrev tagAAt := tagA.{0, 1}\n"
+            "def checkA : Type 1 := tagAAt Nat (ULift Nat)\n"
+            "end A\n\n"
+            "section B\nuniverse u v\n"
+            "def tagB (α : Type v) (β : Type u) : Type (max v u) := α × β\n"
+            "abbrev tagBAt := tagB.{0, 1}\n"
+            "def checkB : Type 1 := tagBAt (ULift Nat) Nat\n"
+            "end B",
+        )
+        assert errors == ""
+
+    def test_a_universe_ends_with_the_namespace_that_holds_it(
+        self, tmp_path: Path
+    ) -> None:
+        """Alone, `end A` ends the `universe x` inside it, so `namespace B` may
+        bind `x` again. With only the namespace lines deleted, the second line
+        declares `x` twice."""
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A\nuniverse x\ndef f (α : Type x) : Type x := α\nend A\n\n"
+            "namespace B\nuniverse x\ndef g (α : Type x) : Type x := α\nend B",
+        )
+        assert errors == ""
+
+    def test_a_dotted_end_closes_each_namespace_it_names(self, tmp_path: Path) -> None:
+        """Lean opens and closes a scope per name part: `end A.B` closes both
+        `namespace A` and `namespace B`, and the `universe x` inside them."""
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A\nuniverse x\nnamespace B\n"
+            "def f (α : Type x) : Type x := α\nend A.B\n\n"
+            "namespace C\nuniverse x\ndef g (α : Type x) : Type x := α\nend C",
+        )
+        assert errors == ""
+
+    def test_a_dotted_namespace_closes_one_part_at_a_time(self, tmp_path: Path) -> None:
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A.B\ndef f (α : Type) : Type := α\nend B\n"
+            "universe x\ndef g (α : Type x) : Type x := α\nend A\n\n"
+            "namespace C\nuniverse x\ndef h (α : Type x) : Type x := α\nend C",
+        )
+        assert errors == ""
+
+    def test_a_variable_stays_with_its_own_artifact(self, tmp_path: Path) -> None:
+        """A `variable` below the first declaration is in no preamble. Left at file
+        level, it is still in scope at the next artifact's `def f`, which Lean
+        refuses as the name of a section variable."""
+        _, errors = self._compile(
+            tmp_path,
+            "def a : Nat := 1\n\nvariable (f : Nat → Nat)\n\ndef c : Nat := f a",
+            "def f (n : Nat) : Nat := n + 1\n\ndef b : Nat := f 1\n\n"
+            "theorem b_eq : b = 2 := rfl",
+        )
+        assert errors == ""

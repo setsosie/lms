@@ -34,11 +34,11 @@ _BY_TAIL = re.compile(r"\bby$")
 #: (26Q3-HARN-13).
 FOUNDATION_NAMESPACE = "LMS.Foundation"
 
-#: Universe names the foundation header binds, above its `namespace` line.
-#: `FoundationFile.add_artifact` drops these from an entry's own `universe`
-#: lines on the grounds that they are already in scope at the destination --
-#: so the verifier has to put them in scope too, or it rejects code that would
-#: compile once stored (26Q3-HARN-21).
+#: Universe names every candidate verifies with in scope. The verifier binds
+#: the ones a candidate doesn't declare, above the candidate's own `universe`
+#: lines, and `FoundationFile.save` writes that same binding in the artifact's
+#: section. Lean orders a declaration's levels by binding order, so one
+#: file-level line for everyone would change what `f.{0, 1}` means.
 FOUNDATION_UNIVERSES: tuple[str, ...] = ("u", "v", "w")
 
 
@@ -77,39 +77,24 @@ def declared_universe_order(lines: Iterable[str]) -> list[str]:
     return list(names)
 
 
-def declared_universe_names(lines: Iterable[str]) -> set[str]:
-    """Universe names that a `universe ...` line in `lines` already binds.
+#: A Lean block comment, docstrings included. Not nested: see `FoundationEntry._code`.
+_BLOCK_COMMENT = re.compile(r"/-.*?-/", re.DOTALL)
 
-    The verifier adds only the header universes a candidate has *not* declared
-    for itself: adding one twice is `error: a universe level named 'u' has
-    already been declared`, which is the same class of failure in the opposite
-    direction.
+
+def declared_universes(code: str) -> list[str]:
+    """Universe names `code` binds, first-declared first, its comments ignored.
+
+    The verifier and the merge both read a candidate's names with this, so a
+    docstring line that begins `universe u` can't count for one and not the other.
     """
-    return set(declared_universe_order(lines))
+    blanked = _BLOCK_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code)
+    return declared_universe_order(blanked.splitlines())
 
 
-def strip_header_universes(lines: Iterable[str]) -> list[str]:
-    """Drop universe names the foundation header already binds.
-
-    Inlined text sits below `universe u v w`, so repeating any of those names
-    is `error: a universe level named 'u' has already been declared`. A line
-    binding names the header does *not* cover keeps exactly those, so a seed
-    or artifact using an exotic level still works.
-    """
-    out: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped.startswith("universe "):
-            out.append(line)
-            continue
-        kept = [
-            name
-            for name in _universe_line_names(stripped)
-            if name not in FOUNDATION_UNIVERSES
-        ]
-        if kept:
-            out.append(f"universe {' '.join(kept)}")
-    return out
+def shared_universes_to_bind(declared: Iterable[str]) -> list[str]:
+    """The `FOUNDATION_UNIVERSES` the verifier binds for a candidate declaring `declared`."""
+    own = set(declared)
+    return [name for name in FOUNDATION_UNIVERSES if name not in own]
 
 
 def split_imports(code: str) -> tuple[list[str], list[str]]:
@@ -158,8 +143,13 @@ class FoundationEntry:
         lean_code: Full Lean code for this entry
         generation: Generation when this was added
         author: Agent that created this
-        universes: Universe names its artifact bound beyond the header. On the
-            entry so a rollback or a checkpoint keeps them with what uses them.
+        universes: Universe names its artifact declared, first-declared first.
+            On the entry so a rollback or a checkpoint keeps them with what
+            uses them. `save` binds the shared names that aren't among them.
+        universes_in_code: Whether its artifact's `universe` lines are still
+            where it wrote them, in `context` and the entries' `lean_code`.
+            Entries saved before this field had them stripped, and `save`
+            binds `universes` at the top of their section instead.
         imports: Modules its artifact verified with beyond the header's, for
             the same reason. The saved file imports the union of these.
         context: Its artifact's lines above the artifact's first declaration,
@@ -175,6 +165,7 @@ class FoundationEntry:
     generation: int
     author: str
     universes: tuple[str, ...] = ()
+    universes_in_code: bool = False
     imports: tuple[str, ...] = ()
     context: tuple[str, ...] = ()
 
@@ -189,6 +180,7 @@ class FoundationEntry:
             "generation": self.generation,
             "author": self.author,
             "universes": list(self.universes),
+            "universes_in_code": self.universes_in_code,
             "imports": list(self.imports),
             "context": list(self.context),
         }
@@ -306,6 +298,22 @@ class FoundationEntry:
             first in cls.FOREIGN_TOKENS or first.split(":", 1)[0] in cls.FOREIGN_TOKENS
         )
 
+    @staticmethod
+    def is_scope_line(text: str) -> bool:
+        """Whether `text` only scopes or binds levels: `section`, `end`, `universe`.
+
+        The merge writes these to keep what an artifact scoped as it was. They
+        declare nothing, so an agent shown one as context, or as the line a
+        code entry begins with, learns nothing it can use.
+        """
+        return bool(
+            re.match(r"(?:(?:noncomputable\s+)?section|end|universe)(?:\s|$)", text)
+        )
+
+    def shown_context(self) -> list[str]:
+        """The artifact's lines above its declarations that an agent is shown."""
+        return [line for line in self.context if not self.is_scope_line(line.strip())]
+
     def _code(self) -> str:
         """`lean_code` with leading comments and own-line attributes removed.
 
@@ -363,7 +371,7 @@ class FoundationEntry:
         """
         for line in self._code().splitlines():
             text = self._strip_line_comment(line.strip())
-            if not text:
+            if not text or self.is_scope_line(text):
                 continue
             _, assign = self._scan_for_assign(text, 0)
             if assign is not None:
@@ -628,6 +636,7 @@ class FoundationEntry:
             generation=d["generation"],
             author=d["author"],
             universes=tuple(d.get("universes", ())),
+            universes_in_code=d.get("universes_in_code", False),
             imports=tuple(d.get("imports", ())),
             context=tuple(d.get("context", ())),
         )
@@ -703,8 +712,6 @@ import Mathlib.Logic.Function.Basic
 import Mathlib.Data.Nat.Basic
 import Mathlib.Algebra.Ring.Basic
 
-universe {" ".join(FOUNDATION_UNIVERSES)}
-
 -- Matches the flags RealLeanVerifier passes to `lean` (STRICTNESS_FLAGS).
 -- An entry is verified standalone and then recompiled here as part of the
 -- library; if the two disagree on autoImplicit, code can pass verification
@@ -767,13 +774,11 @@ end {FOUNDATION_NAMESPACE}
         built on -- which is how `committee_fix_c` ended up with four mutually
         incompatible `Functor`s.
         """
-        # The seed is written below the header's `universe u v w`, so any
-        # header name it rebinds is a duplicate-declaration error. It keeps
-        # its own `universe` line so the file stands alone for review and
-        # standalone compilation; that line is normalised away on install.
+        # The seed keeps its own `universe` line: `save` writes it in a section
+        # of its own, so it binds its levels in the order it was written in.
         _, body = split_imports(source.strip())
         self.seed_imports = self._own_imports(source)
-        self.seed_source = "\n".join(strip_header_universes(body)).strip()
+        self.seed_source = "\n".join(body).strip()
         # `_extract_entries` invents a placeholder entry for code that
         # declares nothing, and a seed of imports alone is no entry.
         self.seed_entries = (
@@ -888,59 +893,69 @@ end {FOUNDATION_NAMESPACE}
         if clean_code.startswith("|"):
             clean_code = clean_code[1:].lstrip("\n")
 
-        # Remove problematic statements that conflict with Foundation wrapper:
-        # - import statements (Lean takes them only at the top of the file,
-        #   where `save` writes each entry's)
-        # - universe declarations (the header's, and `save` scopes the rest)
-        # - namespace/end statements (conflict with LMS.Foundation namespace)
+        # Imports go: Lean takes them only at the top of the file, where `save`
+        # writes each entry's.
+        # `universe` lines stay where they are, as in the verifier's wrapper:
+        # Lean orders a declaration's levels by binding order, and a line moved
+        # above a scoped `universe u in` or out of an inner section changes it.
         _, body_lines = split_imports(clean_code)
         own_imports = self._own_imports(clean_code)
-        own_universes = tuple(
-            name
-            for name in declared_universe_order(
-                self._strip_block_comments("\n".join(body_lines)).splitlines()
-            )
-            if name not in FOUNDATION_UNIVERSES
-        )
+        own_universes = tuple(declared_universes("\n".join(body_lines)))
         # Commands are recognised with block comments blanked, so a comment
         # line that happens to begin with `end` or `namespace` stays a comment.
         bare_lines = self._mask_block_comments("\n".join(body_lines)).split("\n")
-        clean_lines = []
-        # The namespaces and sections open at this line, innermost last, as
-        # (is_namespace, name). Entries live in the foundation's namespace, so
-        # an artifact's own namespaces go, with the `end`s that close them. Its
-        # sections stay, with their `end`s, so what they scope stays scoped.
+        clean_lines: list[str] = []
+        # The scopes open at this line, innermost last, as (is_namespace, name).
+        # Lean opens one per part of a dotted name, and `end A.B` closes as
+        # many. Entries live in the foundation's namespace, so each part of an
+        # artifact's own namespace is written as an anonymous `section`, and its
+        # `end` as `end`: a `universe`, `variable` or `open` inside it still
+        # ends there, as it did alone. Anonymous, because the prompt teaches
+        # `namespace LMS.Foundation`, and its `end` would read as the footer.
+        # Sections stay as written, with their `end`s.
         scopes: list[tuple[bool, str]] = []
+
+        def end_of(scope: tuple[bool, str]) -> str:
+            is_namespace, name = scope
+            return "end" if is_namespace else f"end {name}".rstrip()
+
         for line, bare in zip(body_lines, bare_lines, strict=True):
             stripped = FoundationEntry._strip_line_comment(bare.strip())
             if stripped.startswith("universe "):
-                # `universe u in def f ...` on one line still holds a declaration.
+                # `universe u in def f ...` on one line still holds a
+                # declaration. On a line of its own it is read as an entry, and
+                # `in` scopes the next command either way.
                 scoped = re.match(
-                    r"universe\s+(?:[^\W\d][\w'!?]*\s+)*?in\s+(\S.*)",
+                    r"(universe\s+(?:[^\W\d][\w'!?]*\s+)*?in)\s+(\S.*)",
                     FoundationEntry._strip_line_comment(line.strip()),
                 )
                 if scoped:
-                    clean_lines.append(scoped.group(1))
-                continue
+                    clean_lines.extend(scoped.groups())
+                    continue
+            indent = line[: len(line) - len(line.lstrip())]
             namespace = re.match(r"namespace\s+(\S+)$", stripped)
             if namespace:
-                scopes.append((True, namespace.group(1)))
+                parts = namespace.group(1).split(".")
+                scopes.extend((True, "") for _ in parts)
+                clean_lines.extend(f"{indent}section" for _ in parts)
                 continue
             section = re.match(r"(?:noncomputable\s+)?section(?:\s+(\S+))?$", stripped)
             if section:
-                scopes.append((False, section.group(1) or ""))
-            elif re.match(r"end(?:\s+\S+)?$", stripped):
-                # An `end` with nothing open would close the foundation's own
-                # namespace, so it goes too.
-                if not scopes or scopes.pop()[0]:
+                scopes.extend(
+                    (False, part) for part in (section.group(1) or "").split(".")
+                )
+            elif end := re.match(r"end(?:\s+(\S+))?$", stripped):
+                named = (end.group(1) or "").split(".")
+                closed = [scopes.pop() for _ in range(min(len(named), len(scopes)))]
+                # Sections only, all of them the artifact's: the line stays as
+                # written. Otherwise one `end` per scope it opened; closing one
+                # more would close the foundation's own namespace.
+                if len(closed) < len(named) or any(ns for ns, _ in closed):
+                    clean_lines.extend(f"{indent}{end_of(scope)}" for scope in closed)
                     continue
             clean_lines.append(line)
-        # Lean closes the sections a file leaves open. Here the file goes on.
-        clean_lines.extend(
-            f"end {name}".rstrip()
-            for is_namespace, name in reversed(scopes)
-            if not is_namespace
-        )
+        # Lean closes what a file leaves open. Here the file goes on.
+        clean_lines.extend(end_of(scope) for scope in reversed(scopes))
         clean_code = "\n".join(clean_lines).strip()
 
         # Extract definitions from the code
@@ -953,6 +968,7 @@ end {FOUNDATION_NAMESPACE}
         context = self._preamble(clean_code)
         for entry in new_entries:
             entry.universes = own_universes
+            entry.universes_in_code = True
             entry.imports = own_imports
             entry.context = context
 
@@ -1042,7 +1058,7 @@ end {FOUNDATION_NAMESPACE}
         self.entries.extend(entries)
 
     # Pattern to match block comments /- ... -/
-    BLOCK_COMMENT_PATTERN = re.compile(r"/-.*?-/", re.DOTALL)
+    BLOCK_COMMENT_PATTERN = _BLOCK_COMMENT
 
     def _strip_block_comments(self, code: str) -> str:
         """Remove block comments from code for definition detection.
@@ -1357,7 +1373,7 @@ Create foundational definitions that future generations can build upon.
                 "",
             ]
 
-        if any(entry.context for entry in self.entries):
+        if any(entry.shown_context() for entry in self.entries):
             lines += [
                 "Some definitions are listed `under:` the `open` and `variable` "
                 "lines they were written with. Each `variable` binder a "
@@ -1380,7 +1396,7 @@ Create foundational definitions that future generations can build upon.
         rendered = 0
         truncated = 0
         # An artifact's context is shown once, above its first entry shown.
-        shown_context: set[str] = set()
+        context_shown_for: set[str] = set()
         for gen in sorted(by_gen.keys()):
             gen_entries = by_gen[gen]
             lines.append(f"── Generation {gen} ──")
@@ -1413,10 +1429,11 @@ Create foundational definitions that future generations can build upon.
 
                 # Without its `variable` lines a signature names binders that
                 # appear nowhere, such as `S` and `p` in `{X Y : S}`.
-                if entry.context and entry.artifact_id not in shown_context:
-                    shown_context.add(entry.artifact_id)
+                context = entry.shown_context()
+                if context and entry.artifact_id not in context_shown_for:
+                    context_shown_for.add(entry.artifact_id)
                     lines.append("  under:")
-                    lines.extend(f"    {line.strip()}" for line in entry.context)
+                    lines.extend(f"    {line.strip()}" for line in context)
                 lines.append(f"  {header}")
 
                 # The rest of the API surface, with types. Names alone hide
@@ -1457,22 +1474,26 @@ Create foundational definitions that future generations can build upon.
         lean_content = self.FOUNDATION_HEADER.replace(last, last + extra, 1)
 
         # The seed goes verbatim, above every agent entry: later entries are
-        # written in insertion order and may depend on it.
+        # written in insertion order and may depend on it. Its section scopes
+        # its universes and `open`s as its own file would; a `scoped` notation
+        # stays active for the namespace after the section ends.
         if self.seed_source:
+            seed_universes = declared_universes(self.seed_source)
             lean_content += (
                 "-- ===== Generation-0 seed (hand-written, not agent output) =====\n"
+                "section\n"
+                f"{self._universe_line(shared_universes_to_bind(seed_universes))}"
                 f"{self.seed_source}\n"
+                "end\n"
                 "-- ===== End seed =====\n"
             )
 
-        # Write each unique entry's code
-        # Group by artifact but only write code for unique definitions
+        # Each artifact gets a section laid out as the verifier's wrapper: the
+        # shared names it didn't declare at the top, then its own lines where
+        # it wrote them. The section also ends its `variable` and `open` lines,
+        # wherever they stood, so none reaches the next artifact.
         seen_artifacts: set[str] = set()
         written_names: set[str] = set()
-        seed_universes = declared_universe_names(
-            self._strip_block_comments(self.seed_source).splitlines()
-        )
-        section_open = False
 
         for entry in self.entries:
             # Skip if this definition name was already written
@@ -1480,20 +1501,16 @@ Create foundational definitions that future generations can build upon.
                 continue
 
             if entry.artifact_id not in seen_artifacts:
-                seen_artifacts.add(entry.artifact_id)
-                if section_open:
+                if seen_artifacts:
                     lean_content += "end\n"
-                    section_open = False
+                seen_artifacts.add(entry.artifact_id)
                 lean_content += f"\n-- From {entry.artifact_id} (gen {entry.generation}, {entry.author})\n"
-                # Scoped to the artifact, not hoisted to the header: two
-                # artifacts may pick the same name, and a later `def f.{u₁}`
-                # fails if `u₁` is already bound around it.
-                universes = [n for n in entry.universes if n not in seed_universes]
-                if universes or entry.context:
-                    lean_content += "section\n"
-                    section_open = True
-                if universes:
-                    lean_content += f"universe {' '.join(universes)}\n"
+                lean_content += "section\n"
+                lean_content += self._universe_line(
+                    shared_universes_to_bind(entry.universes)
+                )
+                if not entry.universes_in_code:
+                    lean_content += self._universe_line(entry.universes)
                 lean_content += "".join(f"{line}\n" for line in entry.context)
 
             # Write only this entry's code
@@ -1501,7 +1518,7 @@ Create foundational definitions that future generations can build upon.
             lean_content += "\n"
             written_names.add(entry.name)
 
-        if section_open:
+        if seen_artifacts:
             lean_content += "end\n"
 
         lean_content += self.FOUNDATION_FOOTER
@@ -1509,6 +1526,12 @@ Create foundational definitions that future generations can build upon.
         # Write Lean file
         atomic_write_text(self.path, lean_content)
         self.save_metadata(self.path.with_suffix(".json"))
+
+    @staticmethod
+    def _universe_line(names: Iterable[str]) -> str:
+        """`universe` binding `names` in order, as a line; nothing for no names."""
+        names = list(names)
+        return f"universe {' '.join(names)}\n" if names else ""
 
     def save_metadata(self, metadata_path: Path) -> None:
         """Write the state `load` rebuilds from: entries, ids and the seed.

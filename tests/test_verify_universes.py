@@ -1,10 +1,11 @@
 """The verifier must bind the same universes the foundation does (26Q3-HARN-21).
 
-`FoundationFile.add_artifact` strips an entry's own `universe` lines because
-the foundation header already binds `u v w` above its `namespace`. The verifier
-wrapped candidates in the namespace *without* those universes, so it was
-strictly stricter than the destination: code that would compile once stored was
-rejected at verification.
+`FoundationFile.add_artifact` stripped an entry's own `universe` lines because
+the foundation header bound `u v w` above its `namespace`. The verifier wrapped
+candidates in the namespace *without* those universes, so it was strictly
+stricter than the destination: code that would compile once stored was
+rejected at verification. The header now binds none, and each artifact's
+section binds what the wrapper bound.
 
 Observed 2026-08-21 in the Sonnet-team simulation. A complete and correct
 `IsPullback` plus a uniqueness-up-to-iso theorem failed on
@@ -13,10 +14,16 @@ Observed 2026-08-21 in the Sonnet-team simulation. A complete and correct
 added verified.
 """
 
+import re
+from pathlib import Path
+
+import pytest
+
+from lms.artifacts import Artifact, ArtifactType, VerificationStatus
 from lms.foundation import (
     FOUNDATION_UNIVERSES,
     FoundationFile,
-    declared_universe_names,
+    declared_universes,
 )
 from lms.lean.real import RealLeanVerifier
 
@@ -44,22 +51,22 @@ def wrap(code: str) -> str:
     return RealLeanVerifier._wrap_in_storage_namespace(code)
 
 
-class TestDeclaredUniverseNames:
+class TestDeclaredUniverses:
     def test_finds_declared_names(self):
-        assert declared_universe_names(["universe u v"]) == {"u", "v"}
+        assert declared_universes("universe u v") == ["u", "v"]
 
     def test_multiple_lines_accumulate(self):
-        assert declared_universe_names(["universe u", "universe w"]) == {"u", "w"}
+        assert declared_universes("universe u\nuniverse w") == ["u", "w"]
 
     def test_indented_declaration_counts(self):
-        assert declared_universe_names(["  universe u"]) == {"u"}
+        assert declared_universes("  universe u") == ["u"]
 
     def test_no_declaration_is_empty(self):
-        assert declared_universe_names(["def f := 1"]) == set()
+        assert declared_universes("def f := 1") == []
 
     def test_does_not_match_identifier_prefix(self):
         """`universes` and `universe_foo` are not `universe` declarations."""
-        assert declared_universe_names(["def universe_helper := 1"]) == set()
+        assert declared_universes("def universe_helper := 1") == []
 
 
 class TestWrapperBindsFoundationUniverses:
@@ -70,8 +77,9 @@ class TestWrapperBindsFoundationUniverses:
         assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in wrapped
 
     def test_universe_line_precedes_namespace(self):
-        """Lean binds universes at top level; inside the namespace is too late
-        for the namespace header itself and reads as a different scope."""
+        """The shared names come before anything of the candidate's, as at the
+        top of its section in the merged file, so its own lines follow them in
+        both."""
         wrapped = wrap(UNDECLARED_UNIVERSES)
         assert wrapped.index("universe ") < wrapped.index("namespace LMS.Foundation")
 
@@ -93,6 +101,15 @@ class TestWrapperBindsFoundationUniverses:
         wrapped = wrap(code)
         assert wrapped.count("universe") == 1
 
+    def test_a_comment_declares_nothing(self):
+        """A docstring line that begins `universe u` binds nothing, so `u` is
+        still supplied. Counting it rejected code the merge accepts."""
+        code = (
+            "/-- A note.\nuniverse u is the object level -/\ndef f (a : Type u) := a\n"
+        )
+        wrapped = wrap(code)
+        assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in wrapped
+
     def test_exotic_universe_names_are_preserved(self):
         """A candidate using a name outside the header keeps its own
         declaration; the header names are added alongside it."""
@@ -103,19 +120,56 @@ class TestWrapperBindsFoundationUniverses:
 
 
 class TestVerifierAndFoundationAgree:
-    def test_header_declares_exactly_the_shared_constant(self):
-        """The header and the wrapper must not drift -- that divergence is the
-        whole defect. Both read `FOUNDATION_UNIVERSES`."""
-        header = FoundationFile.FOUNDATION_HEADER
-        assert f"universe {' '.join(FOUNDATION_UNIVERSES)}" in header
+    def test_the_header_binds_no_universe(self):
+        """A file-level binding comes before every artifact's own, and Lean
+        orders a declaration's levels by binding order."""
+        assert "universe " not in FoundationFile.FOUNDATION_HEADER
 
-    def test_header_binds_universes_above_its_namespace(self):
-        header = FoundationFile.FOUNDATION_HEADER
-        assert header.index("universe ") < header.index("namespace LMS.Foundation")
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "universe v x\n\ndef f (A : Type v) (B : Type x) : Type (max v x) := A × B",
+            "universe v₁ u\n\ndef f (A : Type v₁) (B : Type u) := A × B",
+            "def plain : Nat := 1\n\nuniverse y x\n\ndef f (A : Type y) (B : Type x) := A × B",
+            "universe u in\ndef idU (a : Type u) : Type u := a\n\n"
+            "universe v u\n\ndef f (A : Type v) (B : Type u) := A × B",
+            "universe x in def idX (a : Type x) : Type x := a\n\n"
+            "universe y x\n\ndef f (A : Type y) (B : Type x) := A × B",
+            "section A\nuniverse v u\ndef f (A : Type v) (B : Type u) := A × B\nend A\n\n"
+            "section B\nuniverse u v\ndef g (A : Type v) (B : Type u) := A × B\nend B",
+        ],
+        ids=["own", "mixed", "below-a-decl", "scoped", "scoped-one-line", "sections"],
+    )
+    def test_a_section_binds_what_the_wrapper_bound(self, tmp_path: Path, code: str):
+        """The wrapper and the merge must not drift -- that divergence is the
+        whole defect. The same lines, in the same order."""
+        foundation = FoundationFile(tmp_path / "F.lean")
+        foundation.add_artifact(
+            Artifact(
+                id="a",
+                type=ArtifactType.DEFINITION,
+                natural_language="test",
+                lean_code=code,
+                created_by="agent-0",
+                generation=0,
+                status=VerificationStatus.VERIFIED_LEAN,
+            )
+        )
+        foundation.save()
+
+        def bindings(text: str) -> list[str]:
+            """Each `universe` line, cut after a scoping `in`: a one-line
+            `universe u in def f` binds what it binds on two lines."""
+            return [
+                re.sub(r"(\sin)\s.*", r"\1", line.strip())
+                for line in text.split("\n")
+                if line.strip().startswith("universe ")
+            ]
+
+        assert bindings(foundation.path.read_text()) == bindings(wrap(code))
 
     def test_every_header_universe_is_supplied_by_the_wrapper(self):
         """The property that makes verification and storage agree: anything the
         destination binds, the oracle binds too."""
         wrapped = wrap(UNDECLARED_UNIVERSES)
-        supplied = declared_universe_names(wrapped.split("\n"))
-        assert set(FOUNDATION_UNIVERSES) <= supplied
+        assert set(FOUNDATION_UNIVERSES) <= set(declared_universes(wrapped))

@@ -11,8 +11,9 @@ grep -q "^from lms.gates import GateOutcome, default_gate_runner$" lms/society.p
 grep -q "^from lms.gates.lean_source import named_declarations$" lms/society.py
 grep -q "^from lms.gates.novelty import apply_novelty_gate, default_novelty_classifier$" lms/society.py
 
-# 2. foundation.py defines the seed installers again (dropped by #56's squash)
-grep -q "^def strip_header_universes" lms/foundation.py
+# 2. foundation.py defines the seed installer again (dropped by #56's squash).
+#    `strip_header_universes` was the other; 26Q4-HARN-19 removed it with the
+#    header's `universe` line it stripped.
 grep -q "^    def set_seed" lms/foundation.py
 
 # 3. No undefined names anywhere: the defect class this card exists for.

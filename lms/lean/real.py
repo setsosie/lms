@@ -7,8 +7,8 @@ from pathlib import Path
 
 from lms.foundation import (
     FOUNDATION_NAMESPACE,
-    FOUNDATION_UNIVERSES,
-    declared_universe_names,
+    declared_universes,
+    shared_universes_to_bind,
     split_imports,
 )
 from lms.gates.lean_source import find_sorry
@@ -170,19 +170,16 @@ class RealLeanVerifier(LeanVerifier):
         a `namespace`. Code carrying its own `namespace Foo ... end Foo` nests
         inside the wrapper, which is legal.
 
-        The foundation's universe names are bound here too (26Q3-HARN-21).
-        `FoundationFile.add_artifact` strips an entry's own `universe` lines
-        because the header already binds them -- so a candidate that writes
-        `Category.{u,v}` without declaring `u v` compiles once stored but was
-        rejected at verification with `unknown universe level 'v'`. The
-        verifier was strictly stricter than the destination, and the gap cost
-        correct work. Only the names the candidate has *not* declared are
-        added; declaring one twice is an error in the other direction.
+        The foundation's universe names are bound here too (26Q3-HARN-21), so
+        a candidate that writes `Category.{u,v}` without declaring `u v`
+        verifies. Only the names the candidate has *not* declared are added,
+        above its own `universe` lines; declaring one twice is an error.
+        `FoundationFile.save` writes the artifact's section the same way: these
+        names at the top, its own lines where it wrote them, because Lean
+        orders a declaration's levels by binding order.
         """
         imports, body = split_imports(code)
-        missing = [
-            u for u in FOUNDATION_UNIVERSES if u not in declared_universe_names(body)
-        ]
+        missing = shared_universes_to_bind(declared_universes("\n".join(body)))
         pieces: list[str] = []
         if imports:
             pieces.extend(imports)

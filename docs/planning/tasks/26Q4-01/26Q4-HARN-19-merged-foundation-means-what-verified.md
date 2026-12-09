@@ -54,6 +54,8 @@ Neighbours for a card of their own, from the same reviews:
 |------|--------|---------|
 | `lms/foundation.py` | MODIFY | Depends on the choice above |
 | `tests/test_lean_real.py` | MODIFY | The fixtures above, as real builds |
+| `lms/lean/real.py` | MODIFY | Added 2026-12-08 with the user's go-ahead: the wrapper reads a candidate's universe names with the merge's function, so the two can't disagree |
+| `scripts/verify/26Q3-01/verify_26Q3-CHORE-04.sh` | MODIFY | Added 2026-12-08 with the user's go-ahead: it checked for `strip_header_universes`, which this card removes |
 
 ---
 

@@ -812,8 +812,9 @@ lemma test : True := trivial""",
         after_namespace = content[namespace_pos:]
         assert "import Mathlib.Data.Nat.Basic" not in after_namespace
 
-    def test_removes_universe_declarations(self, tmp_path: Path):
-        """Foundation removes universe declarations from artifact code."""
+    def test_writes_an_artifacts_universe_line_once_above_its_entries(
+        self, tmp_path: Path
+    ):
         foundation = FoundationFile(tmp_path / "LMS" / "Foundation.lean")
 
         artifact = Artifact(
@@ -834,21 +835,15 @@ structure Cat where
 
         content = foundation.path.read_text()
 
-        # Header should have universe declarations
-        assert "universe u v w" in content
-
-        # But artifact section should not have duplicate
-        namespace_pos = content.find("namespace LMS.Foundation")
-        after_namespace = content[namespace_pos:]
-        # Count universe lines after namespace - should be 0
-        universe_lines_after = [
-            line
-            for line in after_namespace.split("\n")
-            if line.strip().startswith("universe ")
+        # The artifact's line is bound once, in its section, above its entries
+        # rather than inside one.
+        lines = content.split("\n")
+        assert [line for line in lines if line.startswith("universe ")] == [
+            "universe u v w"
         ]
-        assert len(universe_lines_after) == 0, (
-            f"Found universe declarations after namespace: {universe_lines_after}"
-        )
+        assert lines.index("section") < lines.index("universe u v w")
+        assert lines.index("universe u v w") < lines.index("structure Cat where")
+        assert "universe" not in foundation.entries[0].lean_code
 
     def test_extracts_indented_definitions(self, tmp_path: Path):
         """Foundation extracts definitions with leading whitespace."""
@@ -915,8 +910,8 @@ def NatTrans.identity : NatTrans := { app := Nat }""",
         assert "NatTrans" in names, f"Expected NatTrans in {names}"
         assert "NatTrans.identity" in names, f"Expected NatTrans.identity in {names}"
 
-    def test_removes_namespace_and_end_statements(self, tmp_path: Path):
-        """Foundation removes namespace/end statements that conflict with wrapper."""
+    def test_writes_a_namespace_as_a_section(self, tmp_path: Path):
+        """An artifact's own namespace goes: its entries live in the foundation's."""
         foundation = FoundationFile(tmp_path / "LMS" / "Foundation.lean")
 
         # Code with namespace that would break the Foundation namespace
@@ -942,9 +937,9 @@ end Category""",
 
         content = foundation.path.read_text()
 
-        # namespace/end statements should be stripped
         assert "namespace Category" not in content
         assert "end Category" not in content
+        assert "universe u v w\nsection\nstructure Cat" in content
 
         # But the actual definitions should be there
         assert "structure Cat" in content
