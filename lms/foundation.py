@@ -888,10 +888,8 @@ end {FOUNDATION_NAMESPACE}
         if clean_code.startswith("|"):
             clean_code = clean_code[1:].lstrip("\n")
 
-        # Remove problematic statements that conflict with Foundation wrapper:
-        # - import statements (Lean takes them only at the top of the file,
-        #   where `save` writes each entry's)
-        # - namespace/end statements (conflict with LMS.Foundation namespace)
+        # Imports go: Lean takes them only at the top of the file, where `save`
+        # writes each entry's.
         # `universe` lines stay where they are, as in the verifier's wrapper:
         # Lean orders a declaration's levels by binding order, and a line moved
         # above a scoped `universe u in` or out of an inner section changes it.
@@ -904,8 +902,11 @@ end {FOUNDATION_NAMESPACE}
         clean_lines: list[str] = []
         # The namespaces and sections open at this line, innermost last, as
         # (is_namespace, name). Entries live in the foundation's namespace, so
-        # an artifact's own namespaces go, with the `end`s that close them. Its
-        # sections stay, with their `end`s, so what they scope stays scoped.
+        # an artifact's own namespace is written as an anonymous `section`, its
+        # `end X` as `end`: a `universe`, `variable` or `open` inside it still
+        # ends there, as it did alone. Anonymous, because the prompt teaches
+        # `namespace LMS.Foundation`, and its `end` would read as the footer.
+        # Sections stay as written, with their `end`s.
         scopes: list[tuple[bool, str]] = []
         for line, bare in zip(body_lines, bare_lines, strict=True):
             stripped = FoundationEntry._strip_line_comment(bare.strip())
@@ -920,25 +921,25 @@ end {FOUNDATION_NAMESPACE}
                 if scoped:
                     clean_lines.extend(scoped.groups())
                     continue
-            namespace = re.match(r"namespace\s+(\S+)$", stripped)
-            if namespace:
-                scopes.append((True, namespace.group(1)))
+            indent = line[: len(line) - len(line.lstrip())]
+            if re.match(r"namespace\s+\S+$", stripped):
+                scopes.append((True, ""))
+                clean_lines.append(f"{indent}section")
                 continue
             section = re.match(r"(?:noncomputable\s+)?section(?:\s+(\S+))?$", stripped)
             if section:
                 scopes.append((False, section.group(1) or ""))
             elif re.match(r"end(?:\s+\S+)?$", stripped):
                 # An `end` with nothing open would close the foundation's own
-                # namespace, so it goes too.
-                if not scopes or scopes.pop()[0]:
+                # namespace, so it goes.
+                if not scopes:
+                    continue
+                if scopes.pop()[0]:
+                    clean_lines.append(f"{indent}end")
                     continue
             clean_lines.append(line)
-        # Lean closes the sections a file leaves open. Here the file goes on.
-        clean_lines.extend(
-            f"end {name}".rstrip()
-            for is_namespace, name in reversed(scopes)
-            if not is_namespace
-        )
+        # Lean closes what a file leaves open. Here the file goes on.
+        clean_lines.extend(f"end {name}".rstrip() for _, name in reversed(scopes))
         clean_code = "\n".join(clean_lines).strip()
 
         # Extract definitions from the code
