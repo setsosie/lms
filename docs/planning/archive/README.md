@@ -16,6 +16,7 @@ lived inside `current-sprint.md`.
 | 2 | `26Q3-01` | Make the harness incapable of lying | 2026-07-27 → 2026-08-07 | 41 | 19 | 46% | [sprint-02-26Q3-01.md](sprint-02-26Q3-01.md) |
 | 3 | `26Q3-01` | Find out whether a calibratable slice exists | 2026-08-10 → 2026-09-04 | 43 | 40 | 93% | [sprint-03-26Q3-01.md](sprint-03-26Q3-01.md) |
 | 4 | `26Q4-01` | Get the number Sprint 3 was for | 2026-10-09 → 2026-11-13 | 58 | 38 | 66% | [sprint-04-26Q4-01.md](sprint-04-26Q4-01.md) |
+| 5 | `26Q4-01` | Make the slice decision, and freeze the harness | 2026-11-16 → 2026-11-27 | 27 | 20 | 74% | [sprint-05-26Q4-01.md](sprint-05-26Q4-01.md) |
 
 ## Velocity tracking
 
@@ -25,12 +26,14 @@ lived inside `current-sprint.md`.
 | 2 | 41 | 19 | 46% | Planned at 24; 17 pts added mid-sprint, all real defects found by running on the box. Ran 5 days past its end date |
 | 3 | 43 | 40 | 93% | Committed 10, all delivered by day 10; 33 pts of found-work added, 30 delivered. **Goal not met**: the DoD server runs never ran. Closed 35 days late, across a month with no box |
 | 4 | 58 | 38 | 66% | Committed 3, delivered. 55 pts added (18 found-work cards, 5 Phase C preparation), 35 delivered. **Measured, not decided**: densities, control and CVFN denominator exist; the slice decision waits on the D4 read |
+| 5 | 27 | 20 | 74% | Committed 11, delivered 10; 16 pts of found work, 10 delivered. **Goal not met**: the rules Phase C reads are built, but the slice decision waits on the D4 read and the freeze on `-32`/`-33`. Closed 11 days late |
 
-**Average delivered: 24.3 pts/sprint** over 4 sprints (0, 19, 40, 38).
+**Average delivered: 23.4 pts/sprint** over 5 sprints (0, 19, 40, 38, 20).
 
-Four uneven data points do not make a forecast; treat `/sprint-forecast` as
+Five uneven data points do not make a forecast; treat `/sprint-forecast` as
 indicative only. Sprints 3 and 4 committed 10 and 3 and delivered 40 and 38,
-mostly found-work, over 61- and 36-day windows.
+mostly found-work, over 61- and 36-day windows. Sprint 5 committed 11 and
+delivered 20, half of it found work, over 23 days.
 Sprint 2's 46% is also measured
 against a denominator that grew 71% mid-sprint — against the *original* 24-pt
 plan it delivered 11 pts of planned work, also 46%.
@@ -39,10 +42,10 @@ plan it delivered 11 pts of planned work, also 46%.
 
 | Metric | Value |
 |--------|-------|
-| Sprints closed | 4 |
-| Total points planned | 166 |
-| Total points delivered | 97 |
-| Overall delivery rate | 58% |
+| Sprints closed | 5 |
+| Total points planned | 193 |
+| Total points delivered | 117 |
+| Overall delivery rate | 61% |
 
 ## Key milestones
 
@@ -57,12 +60,13 @@ plan it delivered 11 pts of planned work, also 46%.
 | 2026-09-09 | **The repo runs CI for the first time**, test suite and real Lean verifier | 3 |
 | 2026-11-07 | **First valid N1 density reading**, with a control that can fail (R4b at #82): control N1 4/52, core 6/20, ramification 7/21, decisive 0 | 4 |
 | 2026-11-09 | **First CVFN denominator from a real run** (R5e): vLLM serving at TP=2 on the restored box | 4 |
+| 2026-11-18 | **The foundation keeps verified work, and a later artifact builds on it** (batch q4's keep test, #113) | 5 |
 
 Not yet reached: **Gate A** as written (the control reads N0 10/52, not
 "essentially all"; decisive N1 is 0), **Gate B** (one artifact through all
 five machine gates), and **the slice decision**, which waits on the D4 read.
-Both open items are Sprint 5's; Gate B is Sprint 6's.
+Both open items, with the harness freeze, are Sprint 6's; Gate B is Sprint 7's.
 
 ---
 
-*Last Updated: 2026-11-13*
+*Last Updated: 2026-12-08*

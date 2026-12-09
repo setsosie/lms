@@ -32,6 +32,7 @@ Sort: oldest → newest. New rows append to the bottom.
 | Sprint 2 | 2026-07-27 → 2026-08-12 | code | 41 | 19 | 22 | — | [link](retros/sprint-02-retro.md) |
 | Sprint 3 | 2026-08-10 → 2026-10-09 | mixed | 43 | 40 | 3 | — | — |
 | Sprint 4 | 2026-10-09 → 2026-11-13 | mixed | 58 | 38 | 20 | — | [link](retros/sprint-04-retro.md) |
+| Sprint 5 | 2026-11-16 → 2026-12-08 | mixed | 27 | 20 | 7 | — | — |
 
 <!--
 Repo-specific notes, so `/sprint-forecast` isn't misled:
@@ -59,6 +60,11 @@ Repo-specific notes, so `/sprint-forecast` isn't misled:
   added (18 found-work cards, 5 Phase C preparation cards pulled forward
   2026-10-30), and 35 of those delivered. Carryover 20 = `26Q4-HARN-13`, `-15`,
   `-19`, `-24` (10, to Sprint 5) and `26Q3-HARN-25`, `-28` (10, to Sprint 6).
+- Sprint 5's row was added at its close (2026-12-08), before any retro. Its
+  end date is the actual close, 11 days past the nominal 2026-11-27.
+  `Planned` is 27, the table at close: 11 committed plus 16 found work.
+  `26Q3-HARN-25` and `-28` sat in its table as already deferred and are not
+  counted. Carryover 7 = `26Q4-HARN-20`, `-32`, `-33`, to Sprint 6.
 -->
 
-<!-- Generated/maintained by /retro --write. Last updated: 2026-11-13 -->
+<!-- Generated/maintained by /retro --write. Last updated: 2026-12-08 -->
