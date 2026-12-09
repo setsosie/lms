@@ -23,7 +23,7 @@ from lms.artifacts import Artifact, ArtifactType, VerificationStatus
 from lms.foundation import (
     FOUNDATION_UNIVERSES,
     FoundationFile,
-    declared_universe_names,
+    declared_universes,
 )
 from lms.lean.real import RealLeanVerifier
 
@@ -51,22 +51,22 @@ def wrap(code: str) -> str:
     return RealLeanVerifier._wrap_in_storage_namespace(code)
 
 
-class TestDeclaredUniverseNames:
+class TestDeclaredUniverses:
     def test_finds_declared_names(self):
-        assert declared_universe_names(["universe u v"]) == {"u", "v"}
+        assert declared_universes("universe u v") == ["u", "v"]
 
     def test_multiple_lines_accumulate(self):
-        assert declared_universe_names(["universe u", "universe w"]) == {"u", "w"}
+        assert declared_universes("universe u\nuniverse w") == ["u", "w"]
 
     def test_indented_declaration_counts(self):
-        assert declared_universe_names(["  universe u"]) == {"u"}
+        assert declared_universes("  universe u") == ["u"]
 
     def test_no_declaration_is_empty(self):
-        assert declared_universe_names(["def f := 1"]) == set()
+        assert declared_universes("def f := 1") == []
 
     def test_does_not_match_identifier_prefix(self):
         """`universes` and `universe_foo` are not `universe` declarations."""
-        assert declared_universe_names(["def universe_helper := 1"]) == set()
+        assert declared_universes("def universe_helper := 1") == []
 
 
 class TestWrapperBindsFoundationUniverses:
@@ -172,5 +172,4 @@ class TestVerifierAndFoundationAgree:
         """The property that makes verification and storage agree: anything the
         destination binds, the oracle binds too."""
         wrapped = wrap(UNDECLARED_UNIVERSES)
-        supplied = declared_universe_names(wrapped.split("\n"))
-        assert set(FOUNDATION_UNIVERSES) <= supplied
+        assert set(FOUNDATION_UNIVERSES) <= set(declared_universes(wrapped))

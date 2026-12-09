@@ -91,17 +91,6 @@ def declared_universes(code: str) -> list[str]:
     return declared_universe_order(blanked.splitlines())
 
 
-def declared_universe_names(lines: Iterable[str]) -> set[str]:
-    """Universe names that a `universe ...` line in `lines` already binds.
-
-    The verifier adds only the shared universes a candidate has *not* declared
-    for itself: adding one twice is `error: a universe level named 'u' has
-    already been declared`, which is the same class of failure in the opposite
-    direction.
-    """
-    return set(declared_universe_order(lines))
-
-
 def shared_universes_to_bind(declared: Iterable[str]) -> list[str]:
     """The `FOUNDATION_UNIVERSES` the verifier binds for a candidate declaring `declared`."""
     own = set(declared)
