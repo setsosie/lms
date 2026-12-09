@@ -812,8 +812,9 @@ lemma test : True := trivial""",
         after_namespace = content[namespace_pos:]
         assert "import Mathlib.Data.Nat.Basic" not in after_namespace
 
-    def test_removes_universe_declarations(self, tmp_path: Path):
-        """Foundation removes universe declarations from artifact code."""
+    def test_writes_an_artifacts_universe_line_once_above_its_entries(
+        self, tmp_path: Path
+    ):
         foundation = FoundationFile(tmp_path / "LMS" / "Foundation.lean")
 
         artifact = Artifact(

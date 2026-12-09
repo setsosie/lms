@@ -537,6 +537,26 @@ class TestMergedMeaning:
         )
         assert errors == ""
 
+    def test_a_dotted_end_closes_each_namespace_it_names(self, tmp_path: Path) -> None:
+        """Lean opens and closes a scope per name part: `end A.B` closes both
+        `namespace A` and `namespace B`, and the `universe x` inside them."""
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A\nuniverse x\nnamespace B\n"
+            "def f (α : Type x) : Type x := α\nend A.B\n\n"
+            "namespace C\nuniverse x\ndef g (α : Type x) : Type x := α\nend C",
+        )
+        assert errors == ""
+
+    def test_a_dotted_namespace_closes_one_part_at_a_time(self, tmp_path: Path) -> None:
+        _, errors = self._compile(
+            tmp_path,
+            "namespace A.B\ndef f (α : Type) : Type := α\nend B\n"
+            "universe x\ndef g (α : Type x) : Type x := α\nend A\n\n"
+            "namespace C\nuniverse x\ndef h (α : Type x) : Type x := α\nend C",
+        )
+        assert errors == ""
+
     def test_a_variable_stays_with_its_own_artifact(self, tmp_path: Path) -> None:
         """A `variable` below the first declaration is in no preamble. Left at file
         level, it is still in scope at the next artifact's `def f`, which Lean

@@ -253,6 +253,37 @@ class TestScopes:
             "end",
         ]
 
+    def test_each_part_of_a_dotted_name_is_a_scope(self, tmp_path: Path) -> None:
+        code = (
+            "namespace A\nnamespace B\ndef f : Nat := 1\nend A.B\n"
+            "section S\nnamespace N\ndef g : Nat := 2\nend S.N\n"
+            "namespace P.Q\ndef h : Nat := 3\nend Q\ndef k : Nat := 4\nend P"
+        )
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(artifact("a", code))
+
+        assert block(saved(foundation), "a") == [
+            "section",
+            "universe u v w",
+            "section",
+            "section",
+            "def f : Nat := 1",
+            "end",
+            "end",
+            "section S",
+            "section",
+            "def g : Nat := 2",
+            "end",
+            "end S",
+            "section",
+            "section",
+            "def h : Nat := 3",
+            "end",
+            "def k : Nat := 4",
+            "end",
+            "end",
+        ]
+
     def test_a_namespace_the_artifact_leaves_open_is_closed(
         self, tmp_path: Path
     ) -> None:
@@ -288,11 +319,11 @@ class TestScopes:
 
 
 def checked_lines(code: str) -> list[str]:
-    """The artifact's lines that must reach the foundation verbatim.
+    """The artifact's lines that must reach the foundation verbatim, in order.
 
-    Leaves out imports, which go to the header. `namespace X` and the `end`
-    that closes it are written as `section` and `end`, and a one-line
-    `universe u in def f` as two lines, each half verbatim.
+    Leaves out imports, which go to the header. Each part of a `namespace`
+    name, and of the `end` that closes it, is written as `section` and `end`;
+    a one-line `universe u in def f` is written as two lines, each verbatim.
     """
     masked = FoundationFile.BLOCK_COMMENT_PATTERN.sub(
         lambda m: re.sub(r"[^\n]", " ", m.group()), code
@@ -308,8 +339,9 @@ def checked_lines(code: str) -> list[str]:
             kept.extend(scoped.groups())
             continue
         if s.startswith("namespace "):
-            namespaces.append(True)
-            kept.append("section")
+            parts = s.split()[1].split(".")
+            namespaces.extend([True] * len(parts))
+            kept.extend(["section"] * len(parts))
             continue
         if re.match(r"(noncomputable\s+)?section\b", s):
             namespaces.append(False)
@@ -319,6 +351,12 @@ def checked_lines(code: str) -> list[str]:
                 continue
         kept.append(line.strip())
     return kept
+
+
+def missing_in_order(wanted: list[str], have: list[str]) -> list[str]:
+    """The `wanted` lines not found in `have` in the same order."""
+    rest = iter(have)
+    return [line for line in wanted if line not in rest]
 
 
 class TestQ3Artifacts:
@@ -331,13 +369,9 @@ class TestQ3Artifacts:
             artifact(artifact_id, Q3[artifact_id]["lean_code"])
         )
 
-        have = set(block(saved(foundation), artifact_id))
+        have = block(saved(foundation), artifact_id)
 
-        assert [
-            line
-            for line in checked_lines(Q3[artifact_id]["lean_code"])
-            if line not in have
-        ] == []
+        assert missing_in_order(checked_lines(Q3[artifact_id]["lean_code"]), have) == []
 
     def test_every_track_b_artifact_keeps_its_open(self, tmp_path: Path) -> None:
         track_b = [aid for aid, row in Q3.items() if row["run"] != "tracka"]
@@ -407,6 +441,45 @@ class TestAgentsSeeTheBinders:
 
         assert context.index("variable (p : S ⥤ C)") < context.index("def IsCartesian")
         assert "leading arguments" in context
+
+    def test_scope_and_universe_lines_are_not_shown(self, tmp_path: Path) -> None:
+        """They scope or bind levels for the merged file. The prompt's own
+        `namespace LMS.Foundation` would otherwise show up as a bare `section`."""
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(
+            artifact(
+                "a",
+                "namespace LMS.Foundation\n\nuniverse v u\n\nopen Nat\n\n"
+                "def one : Nat := succ zero\n\nend LMS.Foundation",
+            )
+        )
+
+        lines = foundation.get_context_for_agent().splitlines()
+
+        start = lines.index("  under:")
+        assert lines[start + 1 : start + 3] == ["    open Nat", "  def one : Nat"]
+
+    def test_an_entry_under_only_a_universe_line_gets_no_note(
+        self, tmp_path: Path
+    ) -> None:
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(
+            artifact("a", "universe x\n\ndef idX (α : Type x) : Type x := α")
+        )
+
+        context = foundation.get_context_for_agent()
+
+        assert "  under:" not in context.splitlines()
+        assert "leading arguments" not in context
+
+    def test_a_code_entry_begins_at_its_first_command(self, tmp_path: Path) -> None:
+        foundation = FoundationFile(tmp_path / "Foundation.lean")
+        foundation.add_artifact(
+            artifact("a", "namespace N\n\nexample : True := trivial\n\nend N")
+        )
+
+        assert foundation.entries[0].entry_type == "code"
+        assert "    begins: example : True" in foundation.get_context_for_agent()
 
     def test_an_entry_without_them_gets_no_note(self, tmp_path: Path) -> None:
         foundation = FoundationFile(tmp_path / "Foundation.lean")
