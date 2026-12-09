@@ -232,7 +232,9 @@ class TestScopes:
             "section",
             "universe u v w",
             "section",
+            "section",
             "def one : Nat := 1",
+            "end",
             "end",
             "end",
         ]
