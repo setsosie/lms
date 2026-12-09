@@ -84,7 +84,8 @@ def _gone(pid: int, within: float = 5.0) -> bool:
         try:
             if Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
                 return True
-        except (FileNotFoundError, IndexError):
+        # Reaped after the kill check: /proc answers ESRCH, not ENOENT.
+        except (FileNotFoundError, ProcessLookupError, IndexError):
             pass
         time.sleep(0.05)
     return False

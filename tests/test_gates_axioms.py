@@ -182,12 +182,30 @@ class TestAxiomAudit:
         assert r.outcome is GateOutcome.FAILED
         assert "myBadAxiom" in (r.detail or "")
 
-    async def test_probe_error_is_inconclusive(self):
+    async def test_probe_error_fails(self):
+        # The gate runs only on code the verifier compiled, so a probe that
+        # errors on it is a harness defect: the code stays unaudited and must
+        # not be promoted. INCONCLUSIVE would let it through.
         prober = FakeProber(error=ProbeError("boom"))
         results = await AxiomGate(prober=prober).check("theorem t : True := trivial")
         r = result_for(results, "T4.axiom_audit")
-        assert r.outcome is GateOutcome.INCONCLUSIVE
+        assert r.outcome is GateOutcome.FAILED
         assert "boom" in (r.detail or "")
+
+    async def test_probe_that_fails_to_compile_fails_the_audit(self):
+        runner = FakeRunner(returncode=1, stderr="unknown constant 'Functor'")
+        results = await AxiomGate(prober=AxiomProber(runner)).check(
+            "theorem t : True := trivial"
+        )
+        r = result_for(results, "T4.axiom_audit")
+        assert r.outcome is GateOutcome.FAILED
+        assert "unknown constant" in (r.detail or "")
+
+    async def test_no_toolchain_stays_inconclusive(self):
+        # Nothing ran, so nothing is known about the code: that is D4's call.
+        results = await AxiomGate(prober=None).check("theorem t : True := trivial")
+        r = result_for(results, "T4.axiom_audit")
+        assert r.outcome is GateOutcome.INCONCLUSIVE
 
     async def test_no_named_declarations_is_inconclusive(self):
         prober = FakeProber()
