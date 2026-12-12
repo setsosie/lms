@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
 from lms.agent import Agent
-from lms.artifacts import Artifact
+from lms.artifacts import Artifact, ArtifactLibrary
 from lms.config import SEED_SPACE, Config, ProviderConfig
 from lms.coverage import coverage_marks
 from lms.crash_log import CrashRecoveryLog, atomic_write_text
@@ -265,6 +265,39 @@ def print_coverage_summary(verified: list[Artifact]) -> None:
         marks = coverage_marks(artifact.coverage or {})
         print(f"  {artifact.stacks_tag} {name}: {marks}")
     print(f"  not read: {len(verified) - len(read)}")
+
+
+def print_partial_summary(goal: Goal | None, library: ArtifactLibrary) -> None:
+    """Print the statements covered in part, and how many closed without a read.
+
+    A partial statement shows the artifact to extend with what it covers and
+    what is missing. A statement closed by an artifact nobody read against it
+    counts as closed without a coverage read.
+    """
+    if goal is None:
+        return
+    lines = []
+    unread = 0
+    for defn in goal.definitions:
+        backing = [
+            library.artifacts[a] for a in defn.artifact_ids if a in library.artifacts
+        ]
+        if defn.partial and backing:
+            artifact = backing[-1]
+            name = re.sub(r"-[0-9a-f]{8}$", "", artifact.id)
+            covered = [label for label, ok in (artifact.coverage or {}).items() if ok]
+            lines.append(
+                f"  {defn.tag} {name}: covers {', '.join(covered)}; "
+                f"missing {', '.join(defn.missing)}"
+            )
+        elif defn.formalized and backing:
+            unread += all(a.coverage is None for a in backing)
+    if not lines and not unread:
+        return
+    print("\nStatements covered in part")
+    for line in lines:
+        print(line)
+    print(f"  closed without a coverage read: {unread}")
 
 
 async def run_experiment(
@@ -561,6 +594,7 @@ async def run_experiment(
     analysis = analyze_library(society.library, society.results)
     print_analysis(analysis)
     print_coverage_summary(society.library.get_verified())
+    print_partial_summary(society.goal, society.library)
 
     # Print cumulative score
     total_created = len(society.library)
@@ -893,6 +927,7 @@ async def resume_experiment(
     analysis = analyze_library(society.library, society.results)
     print_analysis(analysis)
     print_coverage_summary(society.library.get_verified())
+    print_partial_summary(society.goal, society.library)
 
     print(f"\nToken Usage: {society.total_tokens_used:,} total")
 
