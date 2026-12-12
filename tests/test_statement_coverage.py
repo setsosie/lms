@@ -17,6 +17,7 @@ from lms.goals import Goal, StacksDefinition
 from lms.prompts import REVIEW_USER_PROMPT_V1_1, get_all_versions, get_prompt
 from lms.providers.base import GenerationResponse, Message, TokenUsage
 from lms.run import print_coverage_summary
+from lms.seed import load_seed
 from lms.society import Society
 from tests.test_goal_context import RecordingProvider
 from tests.test_society import (
@@ -49,9 +50,11 @@ def _category() -> StacksDefinition:
 
 
 class CoverageProvider(MockProvider):
-    """Answers a coverage read with `reply`; every other call takes the script."""
+    """Answers a coverage read with `reply`, or raises it; other calls take the script."""
 
-    def __init__(self, reply: str, responses: list[str] | None = None) -> None:
+    def __init__(
+        self, reply: str | Exception, responses: list[str] | None = None
+    ) -> None:
         super().__init__(ProviderConfig(api_key="test", model="test"), responses)
         self.reply = reply
         self.asked: list[str] = []
@@ -64,6 +67,8 @@ class CoverageProvider(MockProvider):
     ) -> GenerationResponse:
         if "covered|missing" not in messages[-1].content:
             return await super().generate(messages, system_prompt, max_tokens)
+        if isinstance(self.reply, Exception):
+            raise self.reply
         self.asked.append(messages[-1].content)
         usage = TokenUsage(input_tokens=10, output_tokens=5)
         return GenerationResponse(content=self.reply, usage=usage, provider=self.name)
@@ -326,7 +331,9 @@ MODIFY_WITHOUT_IMPORT = (
 class FlatProvider(CoverageProvider):
     """Proposes `proposal` to every agent and reviews every artifact as `review`."""
 
-    def __init__(self, proposal: str, review: str, coverage: str = NOTHING_COVERED):
+    def __init__(
+        self, proposal: str, review: str, coverage: str | Exception = NOTHING_COVERED
+    ):
         super().__init__(coverage)
         self.proposal, self.review = proposal, review
 
@@ -378,22 +385,9 @@ async def test_the_reviewer_whose_rewrite_was_adopted_does_not_read_it(
     assert sum(a.coverage is not None for a in verified) == reads
 
 
-class FailingReader(FlatProvider):
-    """A provider whose coverage read raises."""
-
-    async def generate(
-        self,
-        messages: list[Message],
-        system_prompt: str | None = None,
-        max_tokens: int | None = None,
-    ) -> GenerationResponse:
-        if "covered|missing" in messages[-1].content:
-            raise RuntimeError("the server went away")
-        return await super().generate(messages, system_prompt, max_tokens)
-
-
 async def test_a_failed_read_does_not_lose_the_verified_artifact(tmp_path: Path):
-    society = _society(tmp_path, _category(), FailingReader(FLAT_RESPONSE, "ok"))
+    lost = RuntimeError("the server went away")
+    society = _society(tmp_path, _category(), FlatProvider(FLAT_RESPONSE, "ok", lost))
     society.use_peer_review = False
 
     with pytest.raises(RuntimeError, match="the server went away"):
@@ -403,3 +397,92 @@ async def test_a_failed_read_does_not_lose_the_verified_artifact(tmp_path: Path)
     assert len(society.library.get_verified()) == 2
     assert len(society.foundation.entries) == 1
     assert society.goal is not None and society.goal.definitions[0].formalized
+
+
+USES_SEED = (
+    "import LMS.Foundation\nopen LMS.Foundation\n"
+    "structure CFunctor (C D : Type) [Category C] [Category D] where\n  obj : C → D"
+)
+
+
+@pytest.mark.parametrize(
+    ("original", "rewrite", "adopted"),
+    [
+        # Names an entry agents built, and the rewrite drops the import.
+        (USES_FOUNDATION, "structure Category where\n  base : Nat", False),
+        # Names only the seed's `Category`, and the rewrite drops the import.
+        (USES_SEED, USES_SEED.split("\n", 2)[2], False),
+        # Imports the foundation and uses nothing in it.
+        ("import LMS.Foundation\ndef one : Nat := 1", "def one : Nat := 1", True),
+        # Uses a foundation name and never imported the foundation.
+        ("def p : Pointed := ⟨0⟩", "def p : Pointed := ⟨1⟩", True),
+        # Keeps the import.
+        (USES_SEED, USES_SEED + "\n  map : Nat", True),
+    ],
+)
+def test_a_rewrite_is_refused_only_when_it_drops_an_import_the_code_uses(
+    tmp_path: Path, original: str, rewrite: str, adopted: bool
+):
+    society = _society(tmp_path, _category(), CoverageProvider(NOTHING_COVERED))
+    society.foundation.set_seed(load_seed("category"))
+    _keep_pointed(society)
+
+    kept = society._adopted_rewrite("agent-1-mock", original, rewrite)
+
+    assert kept == (rewrite if adopted else None)
+
+
+class CommitteeProvider(CoverageProvider):
+    """Answers each committee role by its system prompt, whatever the cast size."""
+
+    def __init__(self, review: str, coverage: str | Exception = NOTHING_COVERED):
+        super().__init__(coverage)
+        self.by_role = {
+            get_prompt("chair_system").content: "CONSENSUS REACHED",
+            get_prompt("researcher_system").content: GROUP_SESSION_RESPONSES[1],
+            get_prompt("scribe_system").content: GROUP_SESSION_RESPONSES[3],
+            get_prompt("review_system").content: review,
+        }
+
+    async def generate(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResponse:
+        self.responses = [self.by_role.get(system_prompt or "", "ok")]
+        return await super().generate(messages, system_prompt, max_tokens)
+
+
+def _committee(tmp_path: Path, provider: CommitteeProvider) -> Society:
+    society = _society(tmp_path, _category(), provider)
+    society.use_working_groups = True
+    society.n_working_groups = 1
+    society.use_planning_panel = False
+    return society
+
+
+async def test_committee_reader_is_not_the_reviewer_whose_rewrite_was_adopted(
+    tmp_path: Path,
+):
+    society = _committee(tmp_path, CommitteeProvider(MODIFY_WITHOUT_IMPORT))
+
+    await society.run_generation(0)
+
+    (artifact,) = society.library.get_verified()
+    assert "[Modified by agent-0-mock]" in (artifact.notes or "")
+    readers = [r.agent_id for r in society.ledger.records if r.outcome == "coverage"]
+    assert readers == ["agent-1-mock"]
+
+
+async def test_a_failed_read_does_not_lose_a_committee_artifact(tmp_path: Path):
+    lost = RuntimeError("the server went away")
+    society = _committee(tmp_path, CommitteeProvider("ok", lost))
+
+    with pytest.raises(RuntimeError, match="the server went away"):
+        await society.run_generation(0)
+
+    assert len(society.library.get_verified()) == 1
+    assert len(society.foundation.entries) == 1
+    assert society.dependency_graph is not None
+    assert society.dependency_graph.nodes["T1"].status is TaskStatus.DONE
