@@ -10,14 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from lms.artifacts import Artifact, ArtifactLibrary
+from lms.artifacts import Artifact, ArtifactLibrary, PendingReview
 from lms.coverage import parse_coverage_reply, statement_parts
 from lms.dependency import TaskStatus
 from lms.goals import Goal, StacksDefinition
-from lms.prompts import get_all_versions, get_prompt
+from lms.prompts import REVIEW_USER_PROMPT_V1_1, get_all_versions, get_prompt
 from lms.providers.base import GenerationResponse, Message, TokenUsage
 from lms.run import print_coverage_summary
 from lms.society import Society
+from tests.test_goal_context import RecordingProvider
 from tests.test_society import (
     GROUP_SESSION_RESPONSES,
     MockProvider,
@@ -237,3 +238,76 @@ def test_summary_prints_coverage(capsys: pytest.CaptureFixture[str]):
     out = capsys.readouterr().out
     assert "003T CategoryFibredInGroupoids: opening ✓ (1) ✗ (2) ✓" in out
     assert "not read: 1" in out
+
+
+USES_FOUNDATION = (
+    "import LMS.Foundation\nopen LMS.Foundation\n"
+    "structure Category where\n  base : Pointed"
+)
+
+
+def _keep_pointed(society: Society) -> None:
+    """Put one verified entry, `Pointed`, in the society's foundation."""
+    kept = Q4_003T["artifact"] | {
+        "id": "Pointed-0a1b2c3d",
+        "lean_code": "structure Pointed where\n  pt : Nat",
+        "generation": 0,
+    }
+    society.foundation.add_artifact(Artifact.from_dict(kept))
+
+
+async def test_review_prompt_carries_statement_and_foundation(tmp_path: Path):
+    provider = RecordingProvider(ProviderConfig(api_key="t", model="t"), ["ok"])
+    society = _society(tmp_path, StacksDefinition(**Q4_003T["statement"]), provider)
+    _keep_pointed(society)
+    pending = PendingReview(artifact=Artifact.from_dict(Q4_003T["artifact"]))
+
+    await society._timed_review(society.agents[0], pending)
+
+    _, asked = provider.calls[-1]
+    assert get_all_versions()["review_user"] == "1.2.0"
+    assert REVIEW_USER_PROMPT_V1_1.version == "1.1.0"  # the old text is kept
+    assert "there exists a unique lift $\\chi : z \\to y$" in asked
+    assert "VERIFIED FOUNDATION (import LMS.Foundation)" in asked
+    assert "structure Pointed where" in asked
+    assert "`import LMS.Foundation` and `open LMS.Foundation` are valid" in asked
+
+
+@pytest.mark.parametrize(
+    ("rewrite", "adopted"),
+    [
+        ("structure Category where\n  base : Nat", False),  # drops the import
+        (USES_FOUNDATION + "\n  extra : Nat", True),  # keeps it
+    ],
+)
+async def test_modify_dropping_foundation_import_not_adopted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rewrite: str, adopted: bool
+):
+    def block(code: str) -> str:
+        return "|\n  " + code.replace("\n", "\n  ")
+
+    scribe = (
+        "<artifact>\ntype: definition\nname: Category\nstacks_tag: T1\n"
+        f"description: A category over a pointed base\nlean: {block(USES_FOUNDATION)}\n"
+        "</artifact>"
+    )
+    review = (
+        "<review>\ndecision: MODIFY\nreasoning: tidier\n"
+        f"modified_code: {block(rewrite)}\n</review>"
+    )
+    provider = CoverageProvider(
+        NOTHING_COVERED, [*GROUP_SESSION_RESPONSES[:3], scribe, review]
+    )
+    society = _society(tmp_path, _category(), provider, n_agents=1)
+    society.use_working_groups = True
+    society.n_working_groups = 1
+    society.use_planning_panel = False
+    _keep_pointed(society)
+
+    await society.run_generation(1)
+
+    (artifact,) = society.library.get_verified()
+    refused = "[review] MODIFY by agent-0-mock not adopted: drops import LMS.Foundation"
+    assert ("extra : Nat" in (artifact.lean_code or "")) is adopted
+    assert "base : Pointed" in (artifact.lean_code or "")
+    assert (refused in capsys.readouterr().out) is not adopted
