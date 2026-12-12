@@ -8,12 +8,13 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 set -e
 
-# 1. The name grep's failures are named and caught
-grep -q "_GREP_FAILURES" lms/novelty/mathlib_search.py
+# 1. The name grep's failures are caught, and tested
 grep -q "except _GREP_FAILURES" lms/novelty/mathlib_search.py
+grep -q "def test_a_failed_grep_reads_as_unavailable" tests/test_search_failures.py
 
 # 2. The HTTP backends' failures stay caught
 grep -q "except _HTTP_FAILURES" lms/novelty/mathlib_search.py
+grep -q "def test_a_failed_request_reads_as_unavailable" tests/test_search_failures.py
 
 # 3. Tests
 uv run pytest tests/test_search_failures.py -q

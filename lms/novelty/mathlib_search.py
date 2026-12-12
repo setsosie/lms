@@ -442,9 +442,9 @@ class MathlibNameSearch:
             )
         # grep exits 1 on "no matches", which is a result, not a failure.
         if proc.returncode not in (0, 1):
-            return StageOutcome(
-                self.stage, available=False, error=proc.stderr.strip()[:500]
-            )
+            # A grep that was killed says nothing; the outcome still gets a reason.
+            reason = proc.stderr.strip()[:500] or f"grep exited {proc.returncode}"
+            return StageOutcome(self.stage, available=False, error=reason)
         hits = []
         for line in proc.stdout.splitlines()[:50]:
             try:

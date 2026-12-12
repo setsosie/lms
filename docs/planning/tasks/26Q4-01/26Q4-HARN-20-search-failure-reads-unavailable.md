@@ -33,7 +33,8 @@ grep -n "outcome.available" lms/novelty/__init__.py
 
 #### Acceptance Criteria
 
-- [ ] A name grep that times out, cannot be started, or prints bytes that are not UTF-8 returns `available=False` with an error message, and does not raise. Covered by `tests/test_search_failures.py::test_a_failed_grep_reads_as_unavailable`.
+- [ ] A name grep that times out, cannot be started, or prints bytes that are not UTF-8 returns `available=False` with an error that starts `grep failed`, and does not raise. Covered by `tests/test_search_failures.py::test_a_failed_grep_reads_as_unavailable`.
+- [ ] A grep that exits with an error and no message (killed, for example) reads as unavailable with `grep exited <code>` as its reason. Covered by `test_a_grep_killed_without_a_message_still_gives_a_reason`.
 - [ ] The HTTP backends keep reading a reset connection, a disconnect, a cut-off response and a non-UTF-8 body as unavailable. Covered by `test_a_failed_request_reads_as_unavailable` (from #120).
 - [ ] All tests pass: `uv run pytest tests/test_search_failures.py -v`, and the full suite stays green.
 
@@ -103,3 +104,7 @@ Split out of `26Q4-HARN-14` on 2026-11-09 (user's call). The evidence, as record
 - **Some search failures raise instead of reading as unavailable.** A grep `subprocess.TimeoutExpired`, and a `ConnectionResetError` or `UnicodeDecodeError` from either HTTP backend. No verdict comes out wrong. In the density script, one reset ends the run, and Gate 4 catches it as an audit hole. It's the same gap as `26Q4-HARN-09`'s "a search that failed" criterion, in a form its tests don't cover.
 
 - **Criteria written 2026-12-11 by Claude, at the user's request to finish the sprint's remaining points; they are the user's to amend.** #120 had already fixed the HTTP half, so this card's own change is the name grep.
+- **Left by the pre-merge review (2026-12-11), outside this card:**
+  - A primed name never matches the name grep: its pattern ends `\b`, which fails after `'`, so `baz'` reads "ran and found nothing". Candidate card.
+  - In a society run the reason a stage was unavailable is not stored on the artifact; it shows only in the density report.
+  - A grep that is slow every time now costs 120 s per uncached statement instead of ending the run.

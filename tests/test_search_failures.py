@@ -117,4 +117,19 @@ def test_a_failed_grep_reads_as_unavailable(monkeypatch, tmp_path, failure):
     outcome = backend.search(QUERY)
 
     assert outcome.available is False
-    assert outcome.error
+    # The reason names the grep: "no local Mathlib source" would pass too.
+    assert outcome.error and outcome.error.startswith("grep failed")
+
+
+def test_a_grep_killed_without_a_message_still_gives_a_reason(monkeypatch, tmp_path):
+    (tmp_path / ".lake" / "packages" / "mathlib" / "Mathlib").mkdir(parents=True)
+    backend = MathlibNameSearch(tmp_path)
+    killed = subprocess.CompletedProcess(
+        args=["grep"], returncode=-9, stdout="", stderr=""
+    )
+    monkeypatch.setattr("subprocess.run", lambda *args, **kwargs: killed)
+
+    outcome = backend.search(QUERY)
+
+    assert outcome.available is False
+    assert outcome.error == "grep exited -9"
