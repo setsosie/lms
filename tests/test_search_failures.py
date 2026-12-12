@@ -7,6 +7,7 @@ instead of reading as a search that did not run (26Q4-HARN-20).
 """
 
 import http.client
+import subprocess
 import threading
 from collections import Counter
 
@@ -15,6 +16,7 @@ import pytest
 from lms.novelty.mathlib_search import (
     LeanSearchBackend,
     LoogleBackend,
+    MathlibNameSearch,
     RateLimiter,
     StatementQuery,
 )
@@ -92,6 +94,25 @@ FAILURES = {
 def test_a_failed_request_reads_as_unavailable(monkeypatch, backend_type, failure):
     monkeypatch.setattr("urllib.request.urlopen", failure)
     backend = backend_type(limiter=RateLimiter(100, 1.0))
+
+    outcome = backend.search(QUERY)
+
+    assert outcome.available is False
+    assert outcome.error
+
+
+GREP_FAILURES = {
+    "timed out": subprocess.TimeoutExpired(cmd="grep", timeout=120),
+    "not utf-8": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+    "grep is gone": FileNotFoundError(2, "No such file or directory", "grep"),
+}
+
+
+@pytest.mark.parametrize("failure", GREP_FAILURES.values(), ids=GREP_FAILURES.keys())
+def test_a_failed_grep_reads_as_unavailable(monkeypatch, tmp_path, failure):
+    (tmp_path / ".lake" / "packages" / "mathlib" / "Mathlib").mkdir(parents=True)
+    backend = MathlibNameSearch(tmp_path)
+    monkeypatch.setattr("subprocess.run", _raising(failure))
 
     outcome = backend.search(QUERY)
 
