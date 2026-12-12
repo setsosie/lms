@@ -1196,6 +1196,44 @@ class Society:
         if graph is not None:
             graph.update_status(tag, TaskStatus.AVAILABLE)
 
+    def _partial_brief(self, tag: str) -> str | None:
+        """What a group assigned a partly covered statement is told, or None.
+
+        Built from data: the foundation entries of the artifact to extend, its
+        coverage read and the statement's own parts. Without it a group
+        redeclares the name the foundation already holds and is refused.
+        """
+        defn = next(
+            (d for d in (self.goal.definitions if self.goal else []) if d.tag == tag),
+            None,
+        )
+        if defn is None or not defn.partial or not defn.artifact_ids:
+            return None
+        artifact = self.library.artifacts.get(defn.artifact_ids[-1])
+        if artifact is None:
+            return None
+        entries = [e for e in self.foundation.entries if e.artifact_id == artifact.id]
+        if not entries:
+            return None
+        named = [e for e in entries if tag_name_matches(defn.name, e.lean_code)]
+        name = (named or entries)[-1].name
+        covered = [label for label, ok in (artifact.coverage or {}).items() if ok]
+        parts = dict(statement_parts(defn.content))
+        return "\n".join(
+            [
+                "This statement is already formalized in part. The foundation holds:",
+                *(f"  {entry.declaration_header()}" for entry in entries),
+                f"It covers: {', '.join(covered)}.",
+                "It is missing:",
+                *(f"  {label}: {parts.get(label, '')}" for label in defn.missing),
+                f"Do not declare `{name}` again: the foundation refuses a name it "
+                "already holds.",
+                f"Declare a new name that builds on `{name}` and adds what is "
+                f"missing, for example `structure <NewName> extends {name} where …` "
+                "when it is a structure.",
+            ]
+        )
+
     def _release_gate_blocked_task(self, tag: str, artifact: Artifact) -> None:
         """Offer a task again after a gate kept its artifact out.
 
@@ -1871,8 +1909,12 @@ class Society:
             self.results.append(result)
             return result
 
-        # Mark assigned tasks as in progress
+        # Mark assigned tasks as in progress. A group given a partly covered
+        # statement is told what is there and what is missing.
         for assignment in assignments:
+            brief = self._partial_brief(assignment.task_tag)
+            if brief:
+                assignment.guidance = f"{brief}\n\n{assignment.guidance}"
             self.dependency_graph.update_status(
                 assignment.task_tag, TaskStatus.IN_PROGRESS
             )

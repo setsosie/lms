@@ -378,9 +378,10 @@ async def test_partial_brief(tmp_path: Path):
 
     first, second = [p for p in provider.seen if "## Guidance from Planning" in p]
     assert "formalized in part" not in first
-    brief = second.split("## Guidance from Planning Panel")[1]
-    # What exists, by its signature in the foundation, and what it covers.
-    assert "structure Category where" in brief
+    guidance = second.split("## Guidance from Planning Panel")[1]
+    brief = guidance.split("## Foundation Summary")[0]
+    # What exists, by its declaration line in the foundation, and what it covers.
+    assert "  structure Category where\n" in brief
     assert "It covers: opening, (1)." in brief
     # What is missing, with the statement's own words for it.
     assert "(2): morphisms." in brief
