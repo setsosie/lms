@@ -276,6 +276,10 @@ class ByTaskProvider(MockProvider):
 
     async def generate(self, messages, system_prompt=None, max_tokens=4096):
         text = "\n".join(m.content for m in messages)
+        if "covered|missing" in text:
+            # A coverage read of a verified artifact is no group's turn.
+            self.responses = []
+            return await super().generate(messages, system_prompt, max_tokens)
         (tag,) = [t for t in self.scripts if f"{t}: " in text or f"Task: {t} " in text]
         self.responses = [self.scripts[tag].pop(0)]
         self.call_count = 0
@@ -362,7 +366,8 @@ class TestTokenCapInsideAGeneration:
 
         result = await society.run_generation(0)
 
-        assert society.provider.call_count == 5  # type: ignore[attr-defined]
+        # 4 group + 1 review + 1 coverage calls.
+        assert society.provider.call_count == 6  # type: ignore[attr-defined]
         assert result.budget_stopped is False
 
 
@@ -411,8 +416,10 @@ class TestMixedCommitteeProviders:
 
         await society.run_generation(0)
 
-        assert panel.call_count == 4
-        assert first.call_count == 4
+        # Agents read coverage in turn: the first two agents, whose providers
+        # are `panel` and `first`, each read one of the two verified artifacts.
+        assert panel.call_count == 4 + 1
+        assert first.call_count == 4 + 1
         assert second.call_count == 4
 
 

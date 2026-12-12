@@ -559,6 +559,44 @@ Use the <review> format.""",
 
 
 # =============================================================================
+# Coverage read - a verified artifact against its statement, part by part
+# =============================================================================
+
+# Asked once per verified artifact, of an agent that did not write it. Lean
+# says the code is well-formed; nothing before this said how much of the
+# statement it formalizes.
+COVERAGE_REVIEW_PROMPT_V1 = PromptVersion(
+    version="1.0.0",
+    name="coverage_review",
+    content="""Lean has accepted the code below as a formalization of statement {stacks_tag}.
+Lean checks that the code is well-formed. It does not check that the code says
+what the statement says. Your job is to say which parts of the statement the
+code formalizes.
+
+**The statement, split into labelled parts:**
+
+{parts}
+
+**LEAN code (verified):**
+```lean
+{lean_code}
+```
+
+A part is `covered` when the code states it: a field or clause of a
+definition, a hypothesis or the conclusion of a theorem. A part is `missing`
+when nothing in the code states it, or the code states something weaker.
+Judge the code itself, not its comments or docstrings.
+
+Answer with exactly one line per part, in the form `<label>: covered|missing`:
+
+{answer_lines}
+
+After each `missing` line add one line `<label> reason: <why it is missing>`.
+Write nothing else.""",
+)
+
+
+# =============================================================================
 # Working Group Role Prompts - for synchronous agent collaboration
 # =============================================================================
 
@@ -718,6 +756,7 @@ CURRENT_PROMPTS = {
     "agent_user_goal": AGENT_USER_PROMPT_V2_GOAL,  # v2.0 goal-directed
     "review_system": REVIEW_SYSTEM_PROMPT_V1,  # v1.0 peer review
     "review_user": REVIEW_USER_PROMPT_V1_1,  # v1.1: goal + source statement
+    "coverage_review": COVERAGE_REVIEW_PROMPT_V1,  # v1.0 per-part coverage read
     # Working Group role prompts
     "chair_system": CHAIR_SYSTEM_PROMPT_V1_1,
     "researcher_system": RESEARCHER_SYSTEM_PROMPT_V1_1,

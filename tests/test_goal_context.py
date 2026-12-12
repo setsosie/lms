@@ -156,7 +156,9 @@ class TestCommitteeSeesTheGoal:
 
         await society.run_generation(0)
 
-        assert {sys_prompt for sys_prompt, _ in provider.calls} <= (
+        # The coverage read has no system prompt: its registry text is the
+        # user message.
+        assert {sys_prompt for sys_prompt, _ in provider.calls} - {None} <= (
             COMMITTEE_SYSTEM_PROMPTS
         )
 

@@ -34,13 +34,17 @@ Q4_003T = json.loads(
 )
 D4_READ = {"opening": True, "(1)": False, "(2)": True}
 NOTHING_COVERED = "opening: missing\n(1): missing\n(2): missing"
-CATEGORY = StacksDefinition(
-    tag="T1",
-    section="1.1",
-    name="Definition: Category",
-    content="A category has\n\\begin{enumerate}\n\\item objects, and\n"
-    "\\item morphisms.\n\\end{enumerate}",
-)
+
+
+def _category() -> StacksDefinition:
+    # Made afresh for each test: a run marks its statement formalized.
+    return StacksDefinition(
+        tag="T1",
+        section="1.1",
+        name="Definition: Category",
+        content="A category has\n\\begin{enumerate}\n\\item objects, and\n"
+        "\\item morphisms.\n\\end{enumerate}",
+    )
 
 
 class CoverageProvider(MockProvider):
@@ -179,7 +183,7 @@ async def test_coverage_003t_fixture(tmp_path: Path):
 
 async def test_a_reply_that_cannot_be_read_is_stored_as_not_read(tmp_path: Path):
     society = _society(
-        tmp_path, CATEGORY, CoverageProvider("The code looks faithful to me.")
+        tmp_path, _category(), CoverageProvider("The code looks faithful to me.")
     )
     artifact = Artifact.from_dict(Q4_003T["artifact"] | {"stacks_tag": "T1"})
 
@@ -193,7 +197,7 @@ async def test_a_reply_that_cannot_be_read_is_stored_as_not_read(tmp_path: Path)
 
 async def test_flat_verified_artifacts_are_read_by_another_agent(tmp_path: Path):
     provider = CoverageProvider(NOTHING_COVERED, [FLAT_RESPONSE])
-    society = _society(tmp_path, CATEGORY, provider)
+    society = _society(tmp_path, _category(), provider)
     society.use_peer_review = False
 
     result = await society.run_generation(0)
@@ -209,7 +213,7 @@ async def test_flat_verified_artifacts_are_read_by_another_agent(tmp_path: Path)
 async def test_coverage_does_not_change_closure(tmp_path: Path):
     # A committee artifact read as covering nothing still closes its tag.
     provider = CoverageProvider(NOTHING_COVERED, GROUP_SESSION_RESPONSES)
-    society = _society(tmp_path, CATEGORY, provider, n_agents=1)
+    society = _society(tmp_path, _category(), provider, n_agents=1)
     society.use_working_groups = True
     society.n_working_groups = 1
     society.use_planning_panel = False
