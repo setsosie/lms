@@ -1,136 +1,155 @@
-# Sprint 6: Decide the slice, and freeze the harness
+# Sprint 7: Raise how many results the harness accepts
 
-**Dates**: 2026-12-08 → 2026-12-19 (two weeks, ending before the holidays)
+**Dates**: 2026-12-12 → 2026-12-19 (one week, ending before the holidays)
 **Quarter**: Q4 2026 · folder `26Q4-01`
-**Program**: `docs/planning/calibration-program.md` — Phase B close, Phase C entry
-**Sprint Goal**: Finish what Sprint 5 started: **the written slice decision**,
-and **the harness frozen at a named commit** with `26Q4-HARN-32`/`-33` in it,
-so Sprint 7 can run Gate B and Phase C.
+**Program**: `docs/planning/calibration-program.md`, before Phase C
+**Sprint Goal**: Get the number of **accepted results** back to batch q5's
+level and then past it. An accepted result is a `verified_lean` artifact
+that is kept in the foundation, and the goal statements those artifacts close.
+Measure each change on the box against a fixed baseline, so Phase C freezes a
+harness that produces work.
 
 **Status**: 🔄 ACTIVE
 
-> **Phase C is not in this sprint.** Gate B, the calibration run, `26Q3-HARN-25`
-> and `-28` are the Sprint 7 pre-lock in `upcoming-sprints.md`. They start
-> once DoD 1 and DoD 3 below are done.
+> **Why this sprint exists.** Round `lms-26Q4-r01` (write-up #141) showed the
+> harness at main `dda35b9` verifying **1 of 1,056** artifacts, against batch
+> q5's 56 of 1,440. Phase C measures structure against capability, and with no
+> accepted results it measures nothing. The user chose this focus on
+> 2026-12-12. Gate B + Phase C move to Sprint 8.
 
-> **Every sprint runs something on the server.** This sprint's is a batch at
-> the freeze candidate (DoD 4). The user runs the runbook and sends the output
-> back.
+> **Every sprint runs something on the server.** This one runs two rounds:
+> `26Q4-HARN-34`'s confirmation round, then a round that measures whichever
+> levers have landed. The user runs each runbook and sends the output back.
 
 ---
 
-## Sprint 5 close-out (26Q4-01): 20/27 pts, rules settled, not decided, not frozen
+## Sprint 6 close-out (26Q4-01): 7/7 pts, closed early on a regression
 
 | Metric | Value |
 |--------|-------|
-| Dates | 2026-11-16 → 2026-11-27 (closed 2026-12-08) |
-| Delivered | **20** (74% of 27; committed 10/11) |
-| Carried here | 7 pts across 3 tasks, plus D1, D3, D4 and the freeze |
+| Dates | 2026-12-08 → 2026-12-19 (closed early, 2026-12-12) |
+| Delivered | **7** (100% of 7; `26Q4-HARN-32`, `-33`, `-20`) |
+| Carried here | 0 pts; D1, D3, D4 and the freeze |
 | Slice decision | ❌ not written; the D4 read is under way |
-| Harness freeze | ❌ moved here with `-32`/`-33`, under the user's 2026-11-18 rule |
+| Harness freeze | ❌ not frozen; it waits until the harness verifies again |
 
-Full record: [`archive/sprint-05-26Q4-01.md`](archive/sprint-05-26Q4-01.md).
+Full record: [`archive/sprint-06-26Q4-01.md`](archive/sprint-06-26Q4-01.md).
 
-Every committed rule that changes the number Phase C reads has merged
-(`-13`, `-15`, `-19`, `-24`), and four batches plus the §7 density run were
-read. The slice decision waits on the user's D4 read, and the freeze waits on
-`-32`/`-33`: without `-33` every statement closes on its first verified
-artifact, so Phase C's ratchet read would be near zero by construction.
+Velocity: **20.7 pts/sprint** over six sprints (0, 19, 40, 38, 20, 7).
+Committed-scope delivery was 10/10, 3/3, 10/11 and 7/7 over the last four.
+This sprint commits 2 over one week. More is carded from R1's read.
 
-Velocity: **23.4 pts/sprint** over five sprints (0, 19, 40, 38, 20).
-Committed-scope delivery was 10/10, 3/3 and 10/11 over the last three. This
-sprint commits 7, below that rate, because its deciding step is the user's
-time.
-
-## Sprint 6 Summary
+## Sprint 7 Summary
 
 | Metric | Value |
 |--------|-------|
-| Committed points | 7 |
-| Delivered | 3 of 7 committed (HARN-32 ✅; -33 and -20 🔲) |
-| Server runs | `lms-26Q4-r01` queued 2026-12-08, not yet pulled (outside committed scope); DoD 4's batch not yet built |
-| Human read | D4 queue, 37 + 10 statements, unpointed |
-| Stretch | 0 |
-| Window | 2026-12-08 → 2026-12-19 |
-| Track | Phase B close: slice decision, harness freeze |
+| Committed points | 2 (`26Q4-HARN-34`) |
+| Delivered | 0 of 2 |
+| Candidates | 6 levers below, not yet carded or pointed |
+| Server runs | R1 (`-34`'s confirmation round), R2 (the levers round); neither built yet |
+| Human read | D4 queue, 37 + 10 statements, unpointed (carried) |
+| Window | 2026-12-12 → 2026-12-19 |
+| Track | Accepted results: verify rate and keep rate |
 | Status | 🔄 ACTIVE |
 
-## The decision (the sprint goal)
+## The measure
 
-Carried from Sprint 5.
+Every round in this sprint reads the same numbers on the same setup, so rounds
+compare directly. The setup is track B, carried, committee mode with 3 groups
+and 3 agents, 10 generations, a 3.5M-token ceiling, 32K thinking, and seeds
+from 5001 (batch q5's, reused on purpose).
 
-| Step | What | Owner | DoD | Status | Notes |
-|------|------|-------|-----|--------|-------|
-| D1 | D4 read of the §1–§6 queue (37 statements) and §7's 10 | user | 1 | 🔄 IN PROGRESS | Sheets: `references/neukirch-ch1/d4_queue_s01-s06.md` and `d4_queue_s07.md` (untracked), ordered Group 3, 2, 1. The classifier never recognises a special case (Group 2: 0 N0), and 13 of its 22 N1 labels are wrong. §7: decisive N1 0; the hand sort puts 7.3b and 7.5a in Group 3 |
-| D3 | Restate or keep DoD 2's control bar | user | 2 | 🔲 PENDING | The control reads N0 10/52, INCONCLUSIVE 38, decisive N1 0. Since #118 a name hit reads INCONCLUSIVE, so the bar likely becomes "decisive N1 = 0" |
-| D4 | Write the slice decision | Claude drafts, user decides | 1 | 🔲 PENDING | Names the arc and its statements, or records "~zero, go to Phase E". The calendar for Sprints 7–9 follows from it |
+| Number | q5 arm c (`68345cb6`, 16 runs) | r01 arm c (`dda35b9d`, 16 runs) |
+|---|--:|--:|
+| Verified artifacts | 20 of 480 (4.2%) | 0 of 480 |
+| Kept in the foundation at the end | 20 | 0 |
+| Goal statements closed | 20 | 0 |
+| First failure: a module that does not exist | 21% | 51% |
 
-## Carryover from Sprint 5
+Since `26Q4-HARN-33` (#139, #140, merged 2026-12-12), a statement covered in
+part stays open, so "statements closed" from R1 on does not compare directly
+with q5 and r01. Accepted per run does.
+
+**Accepted per run** (kept artifacts per run) is the headline. Statements
+closed and the failure mix come next. Tokens and hours per run are read to
+show what each accepted result costs.
+
+## Committed
 
 | Task | Points | Priority | Epic | Status | PR / Branch | Notes |
 |------|--------|----------|------|--------|-------------|-------|
-| 26Q4-HARN-13: Decide what a decisive N1 means at Gate 4 | 2 | HIGH | HARN | ✅ DONE | #111 | Before the freeze. **Option (a) chosen 2026-11-18:** during calibration no N1 counts without D4 review. Built in #111: Gate 4 now passes nothing on its own (the card's "choice working"). D4 verdicts, written per run in `review_log.json`, are what count, so CVFN and every Phase C arm read 0 until they exist |
-| 26Q4-HARN-15: Name search can't read N0 without checking the statement | 3 | HIGH | HARN | ✅ DONE | #118 | Before the freeze. **Option (c) chosen 2026-11-18:** a name or Loogle hit reads INCONCLUSIVE now; N0 on Lean confirmation is a later card. All 10 control N0s came from name search, so D3's bar likely becomes "decisive N1 = 0". The card's Notes record a neighbouring `.{u}` label-token leak from #82's review |
-| 26Q4-HARN-19: The merged foundation means what each artifact verified alone | 3 | HIGH | HARN | ✅ DONE | #128 | Before the freeze. **Section approach chosen 2026-11-18:** each artifact's own `section` carries its universe context, extending `26Q4-HARN-31`'s (#107). Starts after #105 and #107 merge |
-| 26Q4-HARN-20: A search that fails reads as unavailable instead of raising | 1 | MEDIUM | HARN | 🔲 PENDING | #120? | #120 (audit, merged 2026-12-01) says it carries this card's fix. The card's user story and criteria are still template text; held until the card says what done means |
-| 26Q4-HARN-24: A tag closes only on an artifact that is that tag's statement | 2 | HIGH | HARN | ✅ DONE | #110 | From r6 (batch q1). Rule A (name match) chosen 2026-11-13; spec in the card. A renamed `Category` still passes rule A on 20 of track B's 40 tags; the coverage read (`-32`/`-33`) is what catches it |
-| 26Q3-HARN-25: Proof sketches become open leaves | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Phase C preparation |
-| 26Q3-HARN-28: Theorem cards and statement pinning | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Holds the ANT arc → goal converter; no ANT goal exists without it |
-| 26Q4-HARN-32: A verified artifact is read against its statement, part by part | 3 | HIGH | HARN | ✅ DONE | #133 (1/2), #134 (2/2) | From batch q4's D4 partial credit on 003T. Before the freeze. The card's Outcome Demo (model reads against D4 grades on the 31 saved artifacts) has not run: nothing yet reads saved artifacts, and `references/d4_coverage.json` does not exist |
-| 26Q4-HARN-33: A statement covered in part stays open, and the next group extends it | 3 | HIGH | HARN | 🔲 PENDING | — | Needs `-32` and `-24`. Before the freeze |
+| 26Q4-HARN-34: The goal preamble names modules and declarations that exist | 2 | HIGH | HARN | 🔲 PENDING | — | From `lms-26Q4-r01`. Track A/B's example `CategoryTheory.FiberedCategory.*` gets read as a module and a namespace that don't exist: 46% of failures. First in the sprint; R1 confirms it |
 
-## Planned
+## Candidates: levers on the accepted count
 
-**Committed: 7 pts** (HARN-32 3, -33 3, -20 1).
+Each is carded from the evidence named here before it is worked. Card the
+ones R1's failure table still supports. None is pointed.
 
-## Before the freeze: open choices
+| Lever | Evidence | Status |
+|-------|----------|--------|
+| Repair sees the whole Lean error, without the temp-file path prefix | Repair passes `error[:500]` (`lms/working_group.py:418`); each Lean error line starts with a ~60-character `$HOME/code/lms-box…/verify-temp/…lean` path | 🔲 not carded |
+| Measure the repair budget, then raise it | `max_repair_attempts = 2` (`lms/society.py:311`); q5 spent 2,770 repair turns on 1,440 artifacts, so nearly every artifact used both | 🔲 not carded |
+| Groups get the real module names for their goal's area | Modules that don't exist were the first failure in 21–24% of q5's artifacts and 51% of r01's; #122 only names the nearest after the fact | 🔲 not carded |
+| Working groups are told their prerequisites' Lean declarations | Agreed in principle 2026-12-02; `DependencyGraph.to_prompt_context` exists and nothing calls it | 🔲 not carded |
+| The scheduler stops offering tags that never verify | q5: 0040 failed 452 times with 0 verified; 63% of attempts went to 0040 and 02XN | 🔲 not carded |
+| Explain the gap `-34` doesn't cover | Leaving out missing-module, `FiberedCategory` and REJECT failures leaves 126 r01 arm c artifacts, of which about 7 would have verified at q5's rate; 0 did | 🔲 read R1 first |
 
-Each is made or deferred past Phase C in writing before the freeze SHA is
-named. None is pointed.
+## Server runs
+
+| Round | What | Status | Notes |
+|-------|------|--------|-------|
+| R1 | `-34`'s confirmation: arm c on 4 seeds (5001–5004) at `-34`'s head | 🔲 not built | Reads the measure against q5's and r01's same-seed runs |
+| R2 | The levers that have landed, 8 seeds, against R1's head | 🔲 not built | One change per arm where possible, so each lever's effect can be read |
+
+## The decision (carried, the user's)
+
+| Step | What | Owner | Status | Notes |
+|------|------|-------|--------|-------|
+| D1 | D4 read of the §1–§6 queue (37 statements) and §7's 10 | user | 🔄 IN PROGRESS | Not this sprint's goal. Carried so it is not lost |
+| D3 | Restate or keep DoD 2's control bar | user | 🔲 PENDING | Likely "decisive N1 = 0" since #118 |
+| D4 | Write the slice decision | Claude drafts, user decides | 🔲 PENDING | Waits on D1 |
+
+## Open choices
 
 | Choice | Owner | Status | Notes |
 |--------|-------|--------|-------|
-| Track B: 026E before 026D | Claude, once the Stacks clone is here | 🔲 PENDING | Agreed with the user 2026-12-02. Swap the two lines in `scripts/goals/extract_stacks_goal.py`, regenerate `goals/stacks_kernel_track_b.json`, dropped-edge count 2 → 1 in `goals/README.md` and `dag-phase.md`. Needs the Stacks clone, which this laptop lacks |
-| Which Claude model is the control arm | user | 🔲 PENDING | `--thinking-budget` (#125) works on the repo's default and `.env.example` models; newer models reject `budget_tokens`, so a current-model arm needs a different design |
-| Working groups are told their prerequisites' Lean declarations | user | 🔲 PENDING | Agreed in principle 2026-12-02; no card yet. `DependencyGraph.to_prompt_context` exists and nothing calls it |
-| #127: three merge cases a section can't fix | user | ⏸️ DEFERRED | Deferred 2026-12-08: 0 of 38 kept q5 artifacts were affected. Re-count on DoD 4's batch, which runs `-33` |
+| The sprint's target for accepted per run | user | 🔲 PENDING | Floor: q5's 1.25 per run (20 in 16). Suggested bar: R2 beats R1 at the same seeds |
+| Serve this sprint's rounds with MTP | user | 🔲 PENDING | `lms-26Q4-r01`: MTP serves at 262,144 at ×2.18 the output speed with closures unchanged (0 and 0). It is the candidate default for Phase C. Using it here halves round time |
+| Thinking cap | — | ✅ KEEP 32K | `lms-26Q4-r01`'s call under the fixed rule (87% of tokens). Ask again only once closures are not rare |
+| Track B: 026E before 026D | Claude, once the Stacks clone is here | 🔲 PENDING | Carried. It changes the goal file `-34` edits; land it separately |
+| Which Claude model is the control arm | user | 🔲 PENDING | Carried; Phase C |
 
 ## Definition of Done
 
-1. **The slice decision is written down.** It names the chosen arc and its
-   statements from the D4 read, or records "~zero, Phase C does not start, go
-   to Phase E". The calendar for Sprints 7–9 follows from it.
-2. **DoD 2's control bar is settled**: kept and met, or restated with a reason
-   (for example, decisive N1 = 0), in the slice decision.
-3. **The harness freezes at a named commit.** `26Q4-HARN-32`, `-33` and `-20`
-   merged, or deferred past Phase C with the reason written down, and each open
-   choice above made or deferred in writing. The freeze SHA is the one Phase C
-   runs.
-4. **A batch runs at the freeze candidate.** Track B, carried, with `-33` in:
-   a statement covered in part stays open and a later group extends it, or the
-   failure is diagnosed. It also re-counts #127's cases.
+1. **`26Q4-HARN-34` is merged and R1 is read.** Arm c verifies near q5's rate
+   at the same seeds, or the remaining gap is diagnosed in writing.
+2. **The levers R1 still supports are carded**, and those that merge are
+   measured together in R2 against R1's head.
+3. **A sprint-end write-up** in `docs/results/` gives accepted per run,
+   statements closed, cost per accepted result and the failure mix, for q5, r01,
+   R1 and R2.
 
 ## Risk register
 
 | Risk | Mitigation | Task |
 |------|------------|------|
-| The D4 read is the user's time, and it has carried twice | D1 first; Group 3 first, so a partial read still says the most. If it can't finish by 2026-12-19, write the decision on what was read and say so | D1 |
-| `-33` waits on `-32`, so the two run in series | Start `-32` first; `-20` fills gaps | DoD 3 |
-| Found work displaces the decision, as in Sprints 3, 4 and 5 | New cards go to Sprint 7 unless they block DoD 1 or the freeze | — |
+| One week, two server rounds, and the box shared with other projects | R1 is small (4 runs, two packs). Build it the day `-34` merges. Use MTP if the user agrees | R1 |
+| Several levers land at once and their effects can't be told apart | R2 gives each lever its own arm where it fits; otherwise say which effects are confounded | R2 |
+| A lever raises verified work by making it easier, not better | Read the kept artifacts against their statements (`-32`'s review). Report REJECTs and partial covers beside the count | DoD 3 |
+| Prompt text agents have never seen changes their output, as #123 did | Any change to what agents see goes through a box round before the next change builds on it | all |
 | The holidays start after 2026-12-19 | A sprint that runs past its end gets a written reason, not a silent extension | — |
-| §7 can't elaborate locally | It runs on the server; do not rebuild the local library without the user's go-ahead | D1 |
 
 ## Deferred — not this sprint
 
 | Task | Points | Why |
 |------|--------|-----|
-| Gate B + Phase C (S1 / C9 / I9 / R9 + frontier control, ADR 0001, 0003) | TBD | Sprint 7 pre-lock. Entry-gated on DoD 1 and DoD 3 |
-| 26Q3-HARN-25, 26Q3-HARN-28 | 10 | Sprint 7, with Phase C |
-| 26Q3-HARN-26: close leaves and auto-resolve parents | 5 | Sprint 7 pre-lock (`docs/planning/dag-phase.md`) |
-| 26Q3-HARN-06: D4 side-by-side review view | 3 | Needed before Phase D |
-| 26Q3-HARN-08: agents emit Lean 3, not Lean 4 | 2 | **Re-evidence or close.** Still no evidence the defect exists |
-| 26Q4-HARN-10: gated best-practice layer | 5 (placeholder) | Depends on `26Q3-HARN-28` |
-| `mutual … end` in an artifact fails the merged build | — | Found in #128's review; fails on main too, and loudly. Candidate card |
+| Gate B + Phase C (S1 / C9 / I9 / R9 + frontier control, ADR 0001, 0003) | TBD | Sprint 8 pre-lock. Entry-gated on the slice decision and the freeze |
+| The harness freeze (Sprint 6's DoD 3) | — | After this sprint: freeze a harness that verifies |
+| 26Q3-HARN-25, 26Q3-HARN-28 | 10 | Sprint 8, with Phase C |
+| 26Q3-HARN-26: close leaves and auto-resolve parents | 5 | Sprint 8 pre-lock (`docs/planning/dag-phase.md`) |
+| `-32`'s Outcome Demo: agreement with D4 grades on 31 saved artifacts | — | No card; nothing reads saved artifacts yet |
+| #127: three merge cases a section can't fix | — | Deferred 2026-12-08; re-count on the first batch with `-33` |
+| `mutual … end` in an artifact fails the merged build | — | Candidate card |
 
 Task cards follow the shared task-card template (`templates/task-card.md` in
 the planning tooling). Cards for this sprint live under
@@ -138,56 +157,14 @@ the planning tooling). Cards for this sprint live under
 
 ## Sync Log
 
-- **2026-12-11** — 1 task reconciled: `26Q4-HARN-32` ✅ (#133 part 1/2 and #134 part 2/2,
-  both merged 2026-12-12 UTC). Delivered 0 → 3 of 7 committed pts. `-33` is unblocked and
-  not started; `-20` held at 🔲. The agreement run in `-32`'s Outcome Demo is still owed
-  and has no card.
-
-- **2026-12-11** — 0 tasks reconciled: nothing has merged since #130 and no PR is open.
-  Delivered 0 → 0 of 7 committed pts. The Sprint 6 Summary table still carried Sprint 5's
-  numbers (11 committed, 10 delivered, batches q2–q5); it now reads 7 committed, 0
-  delivered. `26Q4-HARN-20` held at 🔲: #120 carries its fix, and the card's criteria are
-  still template text. `-32` and `-33` not started. Round `lms-26Q4-r01` (queued
-  2026-12-08) is not yet pulled.
-
-- **2026-12-08** — Sprint 5 closed at 20/27 pts (committed 10/11), rules
-  settled but not decided and not frozen, archived to
-  `archive/sprint-05-26Q4-01.md`. Sprint 6 opened 2026-12-08 → 2026-12-19 at
-  7 committed points: the slice decision and the freeze with `-32`/`-33`. The
-  user chose this on 2026-12-08; Gate B + Phase C move to the Sprint 7
-  pre-lock, and every later sprint moves back one.
-  
-- **2026-12-08** — 1 row reconciled from merged PRs: `26Q4-HARN-19` (#128, merged
-  2026-12-09 UTC) ✅, committed 7 → 10 of 11 pts. The user deferred three cases a section
-  can't fix (shadowing, an instance leak, a stripped namespace binding another artifact's
-  declaration); issue #127 stays open for them. #125 merged. `26Q4-HARN-20`, `-32` and
-  `-33` held at 🔲.
-
-- **2026-12-02** — 3 rows reconciled from merged PRs: `26Q4-HARN-15` (#118) ✅, committed
-  4 → 7 of 11 pts; found work `26Q4-CHORE-07` (#112) ✅, 10 pts; batch q5 read (#115).
-  `26Q4-HARN-20` held: #120 carries its fix, but the card has no criteria yet. Outside the
-  table, the 2026-11-29 harness audit landed as #119–#124 (2026-12-01..02), and #125
-  (open) records two of its decisions: an axiom probe that errors on compiled code fails,
-  and `--thinking-budget` turns on Claude's thinking. The third, Track B's 026E before
-  026D, is agreed and not yet made.
-
-- **2026-11-22** — 6 tasks reconciled from merged PRs: `26Q4-HARN-13` (#111) and `-24` (#110)
-  ✅, committed 0 → 4 of 11 pts; found work `26Q4-CHORE-06`, `HARN-29`, `-30`, `-31`
-  (#104–#107) ✅, 8 pts. `26Q4-CHORE-07` in review (#112). Batch q4's write-up is #113; batch
-  q5 (§7 density, 48 track-B runs three to a GPU, MTP retry) is ready at main `68345cb6`.
-
-- **2026-11-18** — Batch q2, q3 and q4 read. Their fixes are found-work,
-  in review as #104–#107. The user chose rules for `26Q4-HARN-13` (a), `-15`
-  (c) and `-19` (section). From q4's D4 call came `26Q4-HARN-32`/`-33`, found
-  work after the committed scope, and the freeze waits on them if they land by
-  2026-11-27.
-
-- **2026-11-13** — Sprint 4 closed at 38/58 pts (committed 3/3), measured but
-  not decided, archived to `archive/sprint-04-26Q4-01.md`. Sprint 5 opened
-  2026-11-16 → 2026-11-27 at 11 committed points: the slice decision and the
-  before-freeze cards. Gate B + Phase C move to the Sprint 6 pre-lock with
-  `26Q3-HARN-25` and `-28`.
+- **2026-12-12** — Sprint 6 closed early at 7/7 pts (`-32`, `-33`, `-20`), not decided and
+  not frozen, archived to `archive/sprint-06-26Q4-01.md`. Round
+  `lms-26Q4-r01` showed the harness verifying 1 of 1,056 artifacts (#141). On
+  2026-12-12 the user chose to open Sprint 7 on accepted results, 2026-12-12 →
+  2026-12-19, at 2 committed points: `-34`. `-20` (#137) and `-33` (#139, #140)
+  merged on the day of the close and count to Sprint 6. Gate B
+  + Phase C move to Sprint 8, and every later sprint moves back one.
 
 ---
 
-*Last Updated: 2026-12-11*
+*Last Updated: 2026-12-12*
