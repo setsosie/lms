@@ -311,3 +311,95 @@ async def test_modify_dropping_foundation_import_not_adopted(
     assert ("extra : Nat" in (artifact.lean_code or "")) is adopted
     assert "base : Pointed" in (artifact.lean_code or "")
     assert (refused in capsys.readouterr().out) is not adopted
+
+
+FLAT_USES_FOUNDATION = FLAT_RESPONSE.replace(
+    "structure Category where\n    Obj : Type",
+    USES_FOUNDATION.replace("\n", "\n  "),
+)
+MODIFY_WITHOUT_IMPORT = (
+    "<review>\ndecision: MODIFY\nreasoning: tidier\n"
+    "modified_code: |\n  structure Category where\n    base : Nat\n</review>"
+)
+
+
+class FlatProvider(CoverageProvider):
+    """Proposes `proposal` to every agent and reviews every artifact as `review`."""
+
+    def __init__(self, proposal: str, review: str, coverage: str = NOTHING_COVERED):
+        super().__init__(coverage)
+        self.proposal, self.review = proposal, review
+
+    async def generate(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResponse:
+        self.responses = [
+            self.review
+            if system_prompt == get_prompt("review_system").content
+            else self.proposal
+        ]
+        return await super().generate(messages, system_prompt, max_tokens)
+
+
+async def test_flat_modify_dropping_foundation_import_not_adopted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    provider = FlatProvider(FLAT_USES_FOUNDATION, MODIFY_WITHOUT_IMPORT)
+    society = _society(tmp_path, _category(), provider)
+    _keep_pointed(society)
+
+    await society.run_generation(1)
+
+    verified = society.library.get_verified()
+    assert len(verified) == 2
+    assert all("base : Pointed" in (a.lean_code or "") for a in verified)
+    assert (
+        capsys.readouterr().out.count("not adopted: drops import LMS.Foundation") == 2
+    )
+
+
+@pytest.mark.parametrize(("n_agents", "reads"), [(2, 0), (3, 3)])
+async def test_the_reviewer_whose_rewrite_was_adopted_does_not_read_it(
+    tmp_path: Path, n_agents: int, reads: int
+):
+    # Nothing here uses the foundation, so each rewrite is adopted. With two
+    # agents the only agent that did not write an artifact rewrote it.
+    provider = FlatProvider(FLAT_RESPONSE, MODIFY_WITHOUT_IMPORT)
+    society = _society(tmp_path, _category(), provider, n_agents=n_agents)
+
+    await society.run_generation(0)
+
+    verified = society.library.get_verified()
+    assert len(verified) == n_agents
+    assert len(provider.asked) == reads
+    assert sum(a.coverage is not None for a in verified) == reads
+
+
+class FailingReader(FlatProvider):
+    """A provider whose coverage read raises."""
+
+    async def generate(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResponse:
+        if "covered|missing" in messages[-1].content:
+            raise RuntimeError("the server went away")
+        return await super().generate(messages, system_prompt, max_tokens)
+
+
+async def test_a_failed_read_does_not_lose_the_verified_artifact(tmp_path: Path):
+    society = _society(tmp_path, _category(), FailingReader(FLAT_RESPONSE, "ok"))
+    society.use_peer_review = False
+
+    with pytest.raises(RuntimeError, match="the server went away"):
+        await society.run_generation(0)
+
+    # Lean accepted both before any read was asked for: they are kept and count.
+    assert len(society.library.get_verified()) == 2
+    assert len(society.foundation.entries) == 1
+    assert society.goal is not None and society.goal.definitions[0].formalized
