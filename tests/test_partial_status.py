@@ -140,7 +140,7 @@ def _promoted(
         created_by="group-1",
         generation=0,
         lean_code=f"structure {name} where\n  {body}",
-        status=VerificationStatus.VERIFIED,
+        status=VerificationStatus.VERIFIED_LEAN,
         stacks_tag="T1",
         coverage=coverage,
     )
@@ -280,6 +280,20 @@ def test_partial_withdraw(tmp_path: Path):
     assert society.goal is not None and not society.goal.definitions[0].partial
 
 
+def test_a_withdrawal_leaves_a_seeded_statement_closed(tmp_path: Path):
+    society = _society(tmp_path, _category(), CoverageProvider(NOTHING))
+    assert society.goal is not None
+    society.goal.mark_formalized("T1", "seed")
+    society.dependency_graph = DependencyGraph.from_goal(society.goal)
+    extra = _promoted(society, "Category", "Obj : Type", _read("o12"))
+    society._close_or_partial("T1", extra)
+
+    society.foundation.entries = []
+    society._reopen_tags_without_foundation_work()
+
+    assert _state(society) == (TaskStatus.DONE, True, [], ["seed"])
+
+
 @pytest.mark.parametrize(
     ("read", "status", "formalized"),
     [
@@ -304,12 +318,12 @@ async def test_a_partial_statement_is_assigned_again(tmp_path: Path):
     society = _committee(tmp_path, CommitteeProvider("ok", NOT_2))
     await society.run_generation(0)
 
-    # The next group writes the same declaration again; the foundation
-    # refuses it, and the statement stays as the first artifact left it.
+    # The next group writes the same declaration again, which covers no
+    # more: the statement stays as the first artifact left it.
     await society.run_generation(1)
 
-    (first,) = society.library.get_by_generation(0)
-    assert _state(society) == (TaskStatus.PARTIAL, False, ["(2)"], [first.id])
+    (artifact,) = society.library.get_verified()
+    assert _state(society) == (TaskStatus.PARTIAL, False, ["(2)"], [artifact.id])
     assert society.dependency_graph is not None
     assert society.dependency_graph.nodes["T1"].partial_offers == 1
 
