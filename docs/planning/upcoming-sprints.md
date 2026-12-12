@@ -45,17 +45,24 @@ next-sprint pre-lock. Generated 2026-06-18.
 | 3 | Find out whether a calibratable slice exists | 2026-08-10 → 2026-09-04 | B | 43 | 40 | ✅ Complete (93%, goal not met) |
 | 4 | Get the number Sprint 3 was for | 2026-10-09 → 2026-11-13 | B | 58 | 38 | ✅ Complete (66%, measured, not decided) |
 | 5 | Make the slice decision, and freeze the harness | 2026-11-16 → 2026-11-27 | B → C | 27 | 20 | ✅ Complete (74%, not decided, not frozen) |
-| 6 | Decide the slice, and freeze the harness | 2026-12-08 → 2026-12-19 | B → C | 7 | — | 🔄 Active |
-| 7 | Gate B + the calibration run | TBD | C | TBD | — | 🔲 Pre-locked |
-| 8 | Human D4 review | TBD | D | TBD | — | 🔲 Planned |
-| 9 | Verdict | TBD | E | TBD | — | 🔲 Planned |
-| 10 | Probe set, baseline, washout probe | TBD | After E | 10 | — | 🔲 Proposed |
-| 11 | Best-of-k and coordinator–worker arms | TBD | After E | 8 | — | 🔲 Proposed |
-| 12 | Promptbreeder | TBD | After E | 8 | — | 🔲 Proposed |
-| 13 | Bred prompt × organization | TBD | After E | TBD | — | 🔲 Proposed |
-| 14+ | Soft-prompt evolution | TBD | After E | TBD | — | 🔲 Proposed |
+| 6 | Decide the slice, and freeze the harness | 2026-12-08 → 2026-12-12 | B → C | 7 | 7 | ✅ Complete (100%, not decided, not frozen; closed early on a regression) |
+| 7 | Raise how many results the harness accepts | 2026-12-12 → 2026-12-19 | B | 2 | — | 🔄 Active |
+| 8 | Gate B + the calibration run | TBD | C | TBD | — | 🔲 Pre-locked |
+| 9 | Human D4 review | TBD | D | TBD | — | 🔲 Planned |
+| 10 | Verdict | TBD | E | TBD | — | 🔲 Planned |
+| 11 | Probe set, baseline, washout probe | TBD | After E | 10 | — | 🔲 Proposed |
+| 12 | Best-of-k and coordinator–worker arms | TBD | After E | 8 | — | 🔲 Proposed |
+| 13 | Promptbreeder | TBD | After E | 8 | — | 🔲 Proposed |
+| 14 | Bred prompt × organization | TBD | After E | TBD | — | 🔲 Proposed |
+| 15+ | Soft-prompt evolution | TBD | After E | TBD | — | 🔲 Proposed |
 
-See [After Sprint 9](#after-sprint-9-proposed-2026-11-05-renumbered-2026-12-08).
+See [After Sprint 10](#after-sprint-10-proposed-2026-11-05-renumbered-2026-12-12).
+
+**Renumbered at the Sprint 6 close (2026-12-12).** Round `lms-26Q4-r01`
+showed the harness at `dda35b9` verifying 1 of 1,056 artifacts (batch q5: 56
+of 1,440), so Sprint 6 closed early without a freeze. Sprint 7 raises the
+accepted count, and the freeze follows it. The Phase C pre-lock and every later
+sprint move back one. The user chose this on 2026-12-12.
 
 **Renumbered again at the Sprint 5 close (2026-12-08).** Sprint 5 settled
 the rules but neither wrote the slice decision nor froze the harness, so
@@ -75,9 +82,9 @@ one sprint each. All dates from Sprint 4 on are TBD until Sprint 4's DoD 1
 (measured N1 density) exists.
 
 Closed sprints: [`archive/README.md`](archive/README.md). Velocity across the
-five closed sprints is **23.4 pts/sprint** (0, 19, 40, 38, 20). Uneven data,
-not a forecast: Sprints 3, 4 and 5 committed 10, 3 and 11, and the rest was
-found-work.
+six closed sprints is **20.7 pts/sprint** (0, 19, 40, 38, 20, 7). Uneven data,
+not a forecast: Sprints 3, 4, 5 and 6 committed 10, 3, 11 and 7, and the rest
+was found-work.
 
 ## Two standing rules (adopted 2026-08-12)
 
@@ -177,7 +184,13 @@ INFRA-01 ─→ ANT shakedown ─→ Shared kernel (spectral seq) ─→ ART+CNF
 - **Not the constraint:** money. **The constraints are wall-clock throughput, the
   reuse phase-transition, and local-model capability** (escape hatch absorbs the last).
 
-## Pre-locked Sprint 7 — Gate B + Phase C (dates TBD)
+## Pre-locked Sprint 8 — Gate B + Phase C (dates TBD)
+
+> **Re-labelled at the Sprint 6 close (2026-12-12).** Sprint 7 became the
+> accepted-results sprint, so this moved from 7 to 8. `26Q4-HARN-32`, `-33` and
+> `-20` merged in Sprint 6; the new `-34` is Sprint 7's. The entry
+> condition below now also needs a harness that verifies: the freeze waits on
+> Sprint 7.
 
 > **Re-labelled at the Sprint 5 close (2026-12-08).** Sprint 6 became the
 > slice decision and the freeze, carried from Sprint 5, so this moved from 6
@@ -275,11 +288,12 @@ could not fit, then runs the calibration itself. Detail in
 
 **Sizing note**: `26Q3-HARN-03` + Gate B + Phase C exceeds a lighter-sprint budget.
 The 3-agent local config is already cut (ADR 0001) — 1 and 9 test the
-population-size hypothesis at its extremes. Decide any further cut at Sprint 7
+population-size hypothesis at its extremes. Decide any further cut at Sprint 8
 planning with Sprint 6's slice decision in hand.
 
-**Entry condition**: Sprint 6's DoD 1 (the written slice decision) and DoD 3
-(the harness frozen at a named commit). Sprint 4 measured the densities. If the
+**Entry condition**: the written slice decision (Sprint 6's DoD 1, carried) and
+the harness frozen at a named commit (Sprint 6's DoD 3, after Sprint 7 restores
+the accepted count). Sprint 4 measured the densities. If the
 slice decision reads ~zero, **do not start Phase C**; go straight to Phase E
 and write up "CVFN undefined at current scope."
 
@@ -287,23 +301,23 @@ and write up "CVFN undefined at current scope."
 `decisions/0001-phase-c-model-harness-control.md`).** It does not fire as a
 swap; the $300 funds the frontier control arm above.
 
-## After Sprint 9 (proposed 2026-11-05, renumbered 2026-12-08)
+## After Sprint 10 (proposed 2026-11-05, renumbered 2026-12-12)
 
 Provisional: the order depends on Phase E's verdict, and no dates are set. Phase
 C now compares model and organization; this adds the prompt as a third factor.
 
 | Sprint | Work | Server run | Why here |
 |---|---|---|---|
-| 10 | `26Q4-HARN-11` probe set (5), `26Q4-HARN-12` committee prompts (2), `26Q4-SPG-01` washout probe (3) | Hand-written prompt on every probe, including Yoneda; washout probe | Several experiments score on the probes, and the washout probe can stop the soft-prompt arm cheaply |
-| 11 | `26Q4-HARN-05` K9 (3), `26Q4-HARN-06` W9 (5) | Stage 1 of `org-structures.md` | Cheap, and retries that Lean selects among may explain much of any gain |
-| 12 | `26Q4-EVO-02` (3), `26Q4-EVO-03` (5) | Repeatability gate, first breeding generations | Needs the probes |
-| 13 | Hand-written vs bred prompt × S1 vs best organization | The 2×2 comparison | What a better prompt buys compared with better structure |
-| 14+ | `26Q2-SPG-03`, `26Q4-SPG-02`, `26Q2-SPG-01`, `26Q2-SPG-02`, `26Q4-SPG-03`; optionally `26Q4-SPG-04` | Serving, diversity, then evolution on the probes | Reuses the probes and fitness harness |
+| 11 | `26Q4-HARN-11` probe set (5), `26Q4-HARN-12` committee prompts (2), `26Q4-SPG-01` washout probe (3) | Hand-written prompt on every probe, including Yoneda; washout probe | Several experiments score on the probes, and the washout probe can stop the soft-prompt arm cheaply |
+| 12 | `26Q4-HARN-05` K9 (3), `26Q4-HARN-06` W9 (5) | Stage 1 of `org-structures.md` | Cheap, and retries that Lean selects among may explain much of any gain |
+| 13 | `26Q4-EVO-02` (3), `26Q4-EVO-03` (5) | Repeatability gate, first breeding generations | Needs the probes |
+| 14 | Hand-written vs bred prompt × S1 vs best organization | The 2×2 comparison | What a better prompt buys compared with better structure |
+| 15+ | `26Q2-SPG-03`, `26Q4-SPG-02`, `26Q2-SPG-01`, `26Q2-SPG-02`, `26Q4-SPG-03`; optionally `26Q4-SPG-04` | Serving, diversity, then evolution on the probes | Reuses the probes and fitness harness |
 
 Fixed so far:
 - **Probes come from the Stacks category chapter.** This does not settle Phase
   C's slice.
-- **The token cap comes from Sprint 10's baseline.**
+- **The token cap comes from Sprint 11's baseline.**
 - **The breeder is the strongest open model that fits on the server, with a
   documented training cutoff before 2026-11-04,** the day Axiom's Stacks library
   was released. The rule covers evaluated models on Stacks slices too. A release
@@ -313,7 +327,7 @@ Fixed so far:
 
 Branches:
 - **If Gate C is zero:** that may only mean nothing novel was verified. Probes
-  need no novelty, so Sprint 10 can still run. If even easy probes fail, stop as
+  need no novelty, so Sprint 11 can still run. If even easy probes fail, stop as
   `calibration-program.md` §7 says.
 - **If C9 does not beat I9:** P9 moves up beside K9, per `org-structures.md`.
 - **If the washout probe fails:** the soft-prompt arm stops before serving work,

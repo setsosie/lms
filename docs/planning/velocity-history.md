@@ -33,6 +33,7 @@ Sort: oldest → newest. New rows append to the bottom.
 | Sprint 3 | 2026-08-10 → 2026-10-09 | mixed | 43 | 40 | 3 | — | — |
 | Sprint 4 | 2026-10-09 → 2026-11-13 | mixed | 58 | 38 | 20 | — | [link](retros/sprint-04-retro.md) |
 | Sprint 5 | 2026-11-16 → 2026-12-08 | mixed | 27 | 20 | 7 | — | [link](retros/sprint-05-retro.md) |
+| Sprint 6 | 2026-12-08 → 2026-12-12 | mixed | 7 | 7 | 0 | — | — |
 
 <!--
 Repo-specific notes, so `/sprint-forecast` isn't misled:
