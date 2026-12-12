@@ -891,6 +891,7 @@ class Society:
             verify_results = await asyncio.gather(*verify_tasks)
 
             # Process verification results
+            to_read: list[tuple[int, Artifact, str | None]] = []
             for turn, (pending, verification) in enumerate(
                 zip(approved_items, verify_results)
             ):
@@ -910,9 +911,8 @@ class Society:
                     creator_id = artifact.created_by
                     if creator_id in self.artifacts_by_agent:
                         self.artifacts_by_agent[creator_id]["verified"] += 1
-                    generation_tokens += await self._read_coverage(
-                        artifact, turn, generation, budget
-                    )
+                    rewriter = pending.reviewed_by if pending.modified_code else None
+                    to_read.append((turn, artifact, rewriter))
 
                     # Add to foundation for future generations to import,
                     # unless a gate failed: the next generation imports this
@@ -970,6 +970,13 @@ class Society:
                     and self._closes_tag(artifact.stacks_tag, artifact)
                 ):
                     self.goal.mark_formalized(artifact.stacks_tag, artifact.id)
+
+            # Coverage is read last. Everything Lean accepted is already kept
+            # and counted, so a read that fails loses none of it.
+            for turn, artifact, rewriter in to_read:
+                generation_tokens += await self._read_coverage(
+                    artifact, turn, generation, budget, rewriter
+                )
 
         # Add rejected items to library (unverified, with rejection reason)
         for pending in review_queue.get_rejected():
@@ -1296,7 +1303,12 @@ class Society:
         return None
 
     async def _read_coverage(
-        self, artifact: Artifact, turn: int, generation: int, budget: TokenBudget
+        self,
+        artifact: Artifact,
+        turn: int,
+        generation: int,
+        budget: TokenBudget,
+        rewritten_by: str | None = None,
     ) -> int:
         """Have an agent that did not write a verified artifact read its coverage.
 
@@ -1304,8 +1316,10 @@ class Society:
         its read is stored on the artifact. The read is a record only: it does
         not change whether the artifact is promoted or its tag closes.
 
+        Neither the artifact's author nor the reviewer whose MODIFY it
+        adopted (`rewritten_by`) reads it: both wrote the code under read.
         The artifact stays "not read" when its tag names no goal statement,
-        when every agent wrote it, or when the token cap refuses the call.
+        when no other agent is left, or when the token cap refuses the call.
         Readers are taken in turn, as the review committee's are.
 
         Returns:
@@ -1314,7 +1328,8 @@ class Society:
         tag = (artifact.stacks_tag or "").strip("\"'")
         definitions = self.goal.definitions if self.goal else []
         statement = next((d for d in definitions if d.tag == tag), None)
-        outside = [agent for agent in self.agents if agent.id != artifact.created_by]
+        wrote_it = {artifact.created_by, rewritten_by}
+        outside = [agent for agent in self.agents if agent.id not in wrote_it]
         if statement is None or not outside or not budget.allow():
             return 0
         reader = outside[turn % len(outside)]
@@ -1882,6 +1897,7 @@ class Society:
         # society's agents — idle in committee mode — through the same tested
         # `Agent.review` path the flat pipeline uses. MODIFY is honored, so a
         # reviewer can repair code rather than only veto it.
+        rewriters: dict[str, str] = {}
         if self.use_peer_review and pending_reviews and self.agents:
             reviewers = [
                 self.agents[i % len(self.agents)] for i in range(len(pending_reviews))
@@ -1972,6 +1988,7 @@ class Society:
                         reviewer.id, pending.artifact.lean_code, review.modified_code
                     )
                     if rewrite is not None:
+                        rewriters[pending.artifact.id] = reviewer.id
                         pending.artifact.lean_code = rewrite
                         pending.artifact.notes = (
                             pending.artifact.notes or ""
@@ -1985,6 +2002,7 @@ class Society:
             pending_reviews = surviving
 
         # ===== PHASE 5: VERIFICATION =====
+        to_read: list[tuple[int, Artifact, str | None]] = []
         for turn, (pending, group) in enumerate(pending_reviews):
             artifact = pending.artifact
             lean_code = artifact.lean_code or ""
@@ -2054,9 +2072,7 @@ class Society:
 
                 if verify_result is not None and verify_result.success:
                     artifacts_verified += 1
-                    generation_tokens += await self._read_coverage(
-                        artifact, turn, generation, budget
-                    )
+                    to_read.append((turn, artifact, rewriters.get(artifact.id)))
 
                     # A gate failure blocks promotion but not the count: Lean
                     # did accept it. Leaving the task un-DONE is the point --
@@ -2128,6 +2144,13 @@ class Society:
             for ref_id in artifact.references:
                 if ref_id in self.library:
                     self.library.add_reference(artifact.id, ref_id)
+
+        # Coverage is read last, as in flat mode: a read that fails loses
+        # nothing Lean accepted.
+        for turn, artifact, rewriter in to_read:
+            generation_tokens += await self._read_coverage(
+                artifact, turn, generation, budget, rewriter
+            )
 
         # These were initialised to 0 and never incremented, so every
         # committee generation reported no reuse and no fresh work.
