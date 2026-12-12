@@ -8,8 +8,7 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 #
 # The card ships in two parts. Sections 1-4 check part 1, the coverage read.
-# Part 2 (the review that knows the foundation) adds its checks before the
-# quality section.
+# Section 5 checks part 2, the review that knows the foundation.
 set -e
 
 # 1. Files exist
@@ -31,8 +30,17 @@ grep -q "print_coverage_summary(society.library.get_verified())" lms/run.py
 # 4. Tests pass
 uv run pytest tests/test_statement_coverage.py -q
 
-# 5. Code quality
-uv run ruff check lms/coverage.py lms/agent.py lms/society.py lms/run.py tests/test_statement_coverage.py
+# 5. Part 2: the reviewer is told what the foundation holds, a rewrite that
+#    drops its import is not adopted, and reads can be compared with D4
+grep -q '"review_user": REVIEW_USER_PROMPT_V1_2' lms/prompts.py
+grep -q "^REVIEW_USER_PROMPT_V1_1 = " lms/prompts.py
+grep -q "foundation_context=self.foundation.get_context_for_agent()" lms/society.py
+grep -q "def _adopted_rewrite" lms/society.py
+test -f scripts/coverage_agreement.py
+uv run pytest tests/test_coverage_agreement.py -q
+
+# 6. Code quality
+uv run ruff check lms/coverage.py lms/agent.py lms/society.py lms/run.py scripts/coverage_agreement.py tests/test_statement_coverage.py tests/test_coverage_agreement.py
 uv run mypy lms/coverage.py lms/agent.py lms/society.py lms/artifacts.py lms/run.py
 
 echo "26Q4-HARN-32: verification passed"

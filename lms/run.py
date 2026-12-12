@@ -17,6 +17,7 @@ from typing import Any, NoReturn, TypeVar
 from lms.agent import Agent
 from lms.artifacts import Artifact
 from lms.config import SEED_SPACE, Config, ProviderConfig
+from lms.coverage import coverage_marks
 from lms.crash_log import CrashRecoveryLog, atomic_write_text
 from lms.goals import get_goal, list_goals, Goal
 from lms.lean.interface import LeanVerifier
@@ -260,11 +261,8 @@ def print_coverage_summary(verified: list[Artifact]) -> None:
     read = [a for a in verified if a.coverage is not None]
     print("\nCoverage (verified artifacts, read against their statements)")
     for artifact in read:
-        marks = " ".join(
-            f"{label} {'✓' if covered else '✗'}"
-            for label, covered in (artifact.coverage or {}).items()
-        )
         name = re.sub(r"-[0-9a-f]{8}$", "", artifact.id)
+        marks = coverage_marks(artifact.coverage or {})
         print(f"  {artifact.stacks_tag} {name}: {marks}")
     print(f"  not read: {len(verified) - len(read)}")
 

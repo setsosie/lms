@@ -558,6 +558,57 @@ Use the <review> format.""",
 )
 
 
+# 1.2.0 adds what the foundation holds. A reviewer that was never told
+# `LMS.Foundation` is a real module removed its import from code built on it:
+# 14 of batch q4's 120 reviews did.
+REVIEW_USER_PROMPT_V1_2 = PromptVersion(
+    version="1.2.0",
+    name="review_user",
+    content="""{goal_context}
+
+---
+
+**Prior verified work the code may build on:**
+
+{foundation_context}
+
+`import LMS.Foundation` and `open LMS.Foundation` are valid, and the names
+listed above exist. Do not remove either line from code that uses them.
+
+---
+
+Please review this artifact proposed by {creator}:
+
+**Type:** {artifact_type}
+**Description:** {description}
+**Stacks Tag:** {stacks_tag}
+
+**Source Statement (authoritative, from the goal):**
+{source_statement}
+
+**LEAN Code:**
+```lean
+{lean_code}
+```
+
+**Author's Notes:**
+{notes}
+
+---
+
+Review this code:
+- Will it compile in LEAN 4 with Mathlib?
+- Are imports correct?
+- Are there obvious type errors or syntax issues?
+
+If you can fix small issues, provide MODIFY with corrected code.
+If the code looks reasonable, APPROVE it for LEAN verification.
+If it's fundamentally broken, REJECT with explanation.
+
+Use the <review> format.""",
+)
+
+
 # =============================================================================
 # Coverage read - a verified artifact against its statement, part by part
 # =============================================================================
@@ -755,7 +806,7 @@ CURRENT_PROMPTS = {
     "agent_system_goal": AGENT_SYSTEM_PROMPT_V2_7_GOAL,
     "agent_user_goal": AGENT_USER_PROMPT_V2_GOAL,  # v2.0 goal-directed
     "review_system": REVIEW_SYSTEM_PROMPT_V1,  # v1.0 peer review
-    "review_user": REVIEW_USER_PROMPT_V1_1,  # v1.1: goal + source statement
+    "review_user": REVIEW_USER_PROMPT_V1_2,  # v1.2: + what the foundation holds
     "coverage_review": COVERAGE_REVIEW_PROMPT_V1,  # v1.0 per-part coverage read
     # Working Group role prompts
     "chair_system": CHAIR_SYSTEM_PROMPT_V1_1,
