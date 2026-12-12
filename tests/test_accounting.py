@@ -389,8 +389,8 @@ class TestConservationCommittee:
         )
         result = await society.run_generation(0)
 
-        # 4 panel + 4 group + 1 review calls, 150 tokens each
-        assert society.total_tokens_used == 9 * 150
+        # 4 panel + 4 group + 1 review + 1 coverage calls, 150 tokens each
+        assert society.total_tokens_used == 10 * 150
         assert society.ledger.total_tokens == society.total_tokens_used
         assert result.tokens_used == society.total_tokens_used
         # Planning is the only overhead; everything else has a statement
@@ -404,16 +404,18 @@ class TestConservationCommittee:
         )
         await society.run_generation(0)
 
-        assert society.ledger.total_tokens == society.total_tokens_used == 5 * 150
+        assert society.ledger.total_tokens == society.total_tokens_used == 6 * 150
         by_outcome: dict[str, set[str]] = {}
         for r in society.ledger.records:
             by_outcome.setdefault(r.outcome, set()).add(r.statement_key)
-        # The whole group session and its review are one statement's cost
+        # The whole group session, its review and the coverage read of what
+        # it verified are one statement's cost
         assert by_outcome["group_session"] == {"tag:T1"}
         assert by_outcome["review"] == {"tag:T1"}
+        assert by_outcome["coverage"] == {"tag:T1"}
         cost = society.ledger.per_statement()["tag:T1"]
-        assert cost.tokens == 5 * 150
-        assert cost.attempts == 5
+        assert cost.tokens == 6 * 150
+        assert cost.attempts == 6
         assert all(r.wall_clock_s >= 0 for r in society.ledger.records)
 
     @pytest.mark.asyncio
@@ -885,7 +887,8 @@ class TestLedgerRecordsGates:
         cost = society.ledger.per_statement()["tag:T1"]
         assert cost.verified
         # The gate record is not a call: attempts and tokens are untouched.
-        assert cost.attempts == 5
+        # 4 group + 1 review + 1 coverage calls.
+        assert cost.attempts == 6
         assert society.ledger.total_tokens == society.total_tokens_used
 
     async def test_an_iterative_statement_still_reads_verified(self, tmp_path):

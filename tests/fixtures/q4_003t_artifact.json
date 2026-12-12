@@ -1,0 +1,23 @@
+{
+  "source": "Batch q4 (pin a0c98b77), run s3, generation 4: the artifact that closed 003T, with the goal's text of 003T. Gate and novelty fields are left out.",
+  "statement": {
+    "tag": "003T",
+    "section": "4.35",
+    "name": "Definition: definition fibred groupoids (Categories fibred in groupoids)",
+    "content": "Let $p : \\mathcal{S} \\to \\mathcal{C}$ be a functor.\nWe say that $\\mathcal{S}$ is {\\it fibred in groupoids} over $\\mathcal{C}$ if\nthe following two conditions hold:\n\\begin{enumerate}\n\\item For every morphism $f : V \\to U$ in $\\mathcal{C}$ and every\nlift $x$ of $U$ there is a lift $\\phi : y \\to x$ of $f$ with\ntarget $x$.\n\\item For every pair of morphisms $\\phi : y \\to x$ and $ \\psi : z \\to x$\nand any morphism $f : p(z) \\to p(y)$ such that $p(\\phi) \\circ f = p(\\psi)$\nthere exists a unique lift $\\chi : z \\to y$ of $f$ such that\n$\\phi \\circ \\chi = \\psi$.\n\\end{enumerate}\n\n[Stacks Tag 003T, categories.tex, https://stacks.math.columbia.edu/tag/003T]"
+  },
+  "artifact": {
+    "id": "CategoryFibredInGroupoids-2b8ce286",
+    "type": "definition",
+    "natural_language": "Defines a category fibred in groupoids over a base category C as a bundled structure comprising a total category S, a projection functor π, and the axiom that every morphism in S is cartesian over C.",
+    "lean_code": "import LMS.Foundation\n  import Mathlib.CategoryTheory.Category.Basic\n  open LMS.Foundation\n  open CategoryTheory\n\n  universe u v\n\n  /-- A category fibred in groupoids over `C` consists of a category `S` equipped with a functor\n  `π : S ⥤ C` such that every morphism in `S` is cartesian over `C`. -/\n  structure CategoryFibredInGroupoids (C : Type u) [Category C] where\n    S : Type v\n    [inst : Category S]\n    π : S ⥤ C\n    is_fibred : ∀ {X Y : S} (f : X ⟶ Y), IsCartesianOverC π f",
+    "status": "verified_lean",
+    "created_by": "group-3",
+    "generation": 4,
+    "references": [
+      "IsCartesianOverC-11a581b2"
+    ],
+    "notes": "- The working group unanimously agreed on a bundled `structure` rather than a typeclass to explicitly carry the total category `S`, its `Category` instance, and the projection functor `π : S ⥤ C`.\n  - Universes `u` and `v` were introduced to support arbitrary base and total categories without size constraints.\n  - The core axiom `is_fibred` quantifies over all morphisms in `S`, asserting `IsCartesianOverC π f`. This single condition efficiently encapsulates the global cartesian lifting property (existence and uniqueness).\n  - Following Stacks project guidance and mathematical equivalence, the fiberwise groupoid condition was deliberately omitted from the structure. It is recognized as a derived property (`fiberIsGroupoid`), since any morphism in a fiber lies over an identity in `C` and must therefore be an isomorphism when globally cartesian.\n  - No redundant fields or explicit lifting constructors were added to preserve modularity and align with `LMS.Foundation` conventions.\n[Modified by agent-2-openai]\n[Repaired by scribe, attempt 1]\n[Repaired by scribe, attempt 2]",
+    "stacks_tag": "003T"
+  }
+}

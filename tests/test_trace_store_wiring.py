@@ -62,8 +62,8 @@ async def test_committee_mode_transcribes_panel_group_and_review_calls(tmp_path)
     )
     await society.run_generation(0)
 
-    # 4 panel + 4 group + 1 review exchanges, one log each
-    assert len(society.trace_store.conversations) == 9
+    # 4 panel + 4 group + 1 review + 1 coverage exchanges, one log each
+    assert len(society.trace_store.conversations) == 10
     assert transcript_tokens(society) == society.ledger.total_tokens
 
 

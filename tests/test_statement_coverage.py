@@ -1,0 +1,239 @@
+"""A statement splits into labelled parts, and a coverage reply is read per part.
+
+The parts are the text before the first top-level ``enumerate`` and one per
+top-level ``\\item``. A reply that does not answer every part exactly once,
+with ``covered`` or ``missing``, is not read: it is never turned into a guess.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from lms.artifacts import Artifact, ArtifactLibrary
+from lms.coverage import parse_coverage_reply, statement_parts
+from lms.dependency import TaskStatus
+from lms.goals import Goal, StacksDefinition
+from lms.prompts import get_all_versions, get_prompt
+from lms.providers.base import GenerationResponse, Message, TokenUsage
+from lms.run import print_coverage_summary
+from lms.society import Society
+from tests.test_society import (
+    GROUP_SESSION_RESPONSES,
+    MockProvider,
+    ProviderConfig,
+    StubLeanVerifier,
+)
+from tests.test_tag_closure import FLAT_RESPONSE
+
+TRACK_B = Path(__file__).parent.parent / "goals" / "stacks_kernel_track_b.json"
+LABELS = ["opening", "(1)", "(2)"]
+# The artifact that closed 003T in batch q4, and D4's read of it.
+Q4_003T = json.loads(
+    (Path(__file__).parent / "fixtures" / "q4_003t_artifact.json").read_text()
+)
+D4_READ = {"opening": True, "(1)": False, "(2)": True}
+NOTHING_COVERED = "opening: missing\n(1): missing\n(2): missing"
+
+
+def _category() -> StacksDefinition:
+    # Made afresh for each test: a run marks its statement formalized.
+    return StacksDefinition(
+        tag="T1",
+        section="1.1",
+        name="Definition: Category",
+        content="A category has\n\\begin{enumerate}\n\\item objects, and\n"
+        "\\item morphisms.\n\\end{enumerate}",
+    )
+
+
+class CoverageProvider(MockProvider):
+    """Answers a coverage read with `reply`; every other call takes the script."""
+
+    def __init__(self, reply: str, responses: list[str] | None = None) -> None:
+        super().__init__(ProviderConfig(api_key="test", model="test"), responses)
+        self.reply = reply
+        self.asked: list[str] = []
+
+    async def generate(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int | None = None,
+    ) -> GenerationResponse:
+        if "covered|missing" not in messages[-1].content:
+            return await super().generate(messages, system_prompt, max_tokens)
+        self.asked.append(messages[-1].content)
+        usage = TokenUsage(input_tokens=10, output_tokens=5)
+        return GenerationResponse(content=self.reply, usage=usage, provider=self.name)
+
+
+def _society(
+    tmp_path: Path,
+    statement: StacksDefinition,
+    provider: CoverageProvider,
+    n_agents: int = 2,
+) -> Society:
+    return Society(
+        n_agents=n_agents,
+        provider=provider,
+        verifier=StubLeanVerifier(),
+        goal=Goal(
+            name="Test Goal", description="Test", source="Test", definitions=[statement]
+        ),
+        foundation_path=tmp_path / "LMS" / "Foundation.lean",
+    )
+
+
+def _statement(tag: str) -> str:
+    definitions = json.loads(TRACK_B.read_text())["definitions"]
+    return next(d["content"] for d in definitions if d["tag"] == tag)
+
+
+def test_parts_of_003t_are_the_opening_and_its_two_conditions():
+    parts = statement_parts(_statement("003T"))
+    assert [label for label, _ in parts] == LABELS
+    opening, lifts_exist, lifts_are_unique = (text for _, text in parts)
+    assert opening.startswith("Let $p : \\mathcal{S} \\to \\mathcal{C}$ be a functor.")
+    assert "enumerate" not in opening
+    assert lifts_exist.startswith("For every morphism $f : V \\to U$")
+    assert "there is a lift" in lifts_exist and "unique" not in lifts_exist
+    assert "there exists a unique lift" in lifts_are_unique
+    assert "\\item" not in lifts_exist + lifts_are_unique
+
+
+def test_parts_of_a_statement_without_a_list_is_the_whole():
+    text = "A category is a groupoid if every morphism is an isomorphism."
+    assert statement_parts(text) == [("whole", text)]
+
+
+def test_parts_keep_a_nested_list_inside_its_item():
+    text = (
+        "Conditions:\n\\begin{enumerate}\n\\item outer one, where\n"
+        "\\begin{enumerate}\n\\item inner a\n\\item inner b\n\\end{enumerate}\n"
+        "\\item outer two\n\\end{enumerate}"
+    )
+    parts = dict(statement_parts(text))
+    assert list(parts) == LABELS
+    assert "inner a" in parts["(1)"] and "inner b" in parts["(1)"]
+    assert parts["(2)"].strip() == "outer two"
+
+
+def test_parts_keep_what_follows_the_list_as_closing():
+    # A lemma's conclusion can come after its list of assumptions; the source
+    # note that ends every statement is not a part.
+    parts = dict(statement_parts(_statement("06N4")))
+    assert list(parts) == ["opening", "(1)", "(2)", "(3)", "closing"]
+    assert parts["closing"] == (
+        "Then the fibre product $x \\times_y z$ exists and is isomorphic to $w$."
+    )
+
+
+def test_coverage_reply_is_read_per_part():
+    reply = "opening: covered\n(1): missing\nReason: no lift is said to exist.\n(2): covered"
+    assert parse_coverage_reply(reply, LABELS) == {
+        "opening": True,
+        "(1)": False,
+        "(2)": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The artifact formalizes the definition faithfully.",  # no verdict lines
+        "opening: covered\n(2): covered",  # a part left unanswered
+        "opening: covered\n(1): covered\n(2): covered\n(3): covered",  # a part the statement lacks
+        "opening: covered\n(1): mostly\n(2): covered",  # neither of the two words
+        "opening: covered\n(1): covered\n(1): missing\n(2): covered",  # a part answered twice
+    ],
+)
+def test_coverage_unparsed_is_none(reply):
+    assert parse_coverage_reply(reply, LABELS) is None
+
+
+def test_coverage_prompt_is_registered():
+    assert get_all_versions()["coverage_review"] == "1.0.0"
+    prompt = get_prompt("coverage_review").content
+    assert "<label>: covered|missing" in prompt
+    assert "<label> reason:" in prompt
+
+
+async def test_coverage_003t_fixture(tmp_path: Path):
+    provider = CoverageProvider(
+        "opening: covered\n(1): missing\n(1) reason: no field says a lift exists.\n"
+        "(2): covered"
+    )
+    society = _society(tmp_path, StacksDefinition(**Q4_003T["statement"]), provider)
+    artifact = Artifact.from_dict(Q4_003T["artifact"])
+
+    await society._read_coverage(artifact, 0, 4, society._generation_budget())
+
+    assert artifact.coverage == D4_READ
+    (asked,) = provider.asked
+    assert "opening: Let $p : \\mathcal{S} \\to \\mathcal{C}$ be a functor." in asked
+    assert "(1): For every morphism $f : V \\to U$" in asked
+    assert "is_fibred : ∀ {X Y : S} (f : X ⟶ Y), IsCartesianOverC π f" in asked
+    # The read is part of the run's record.
+    society.library.add(artifact)
+    society.library.save(tmp_path / "artifacts.json")
+    saved = ArtifactLibrary.load(tmp_path / "artifacts.json")
+    assert saved.artifacts[artifact.id].coverage == D4_READ
+
+
+async def test_a_reply_that_cannot_be_read_is_stored_as_not_read(tmp_path: Path):
+    society = _society(
+        tmp_path, _category(), CoverageProvider("The code looks faithful to me.")
+    )
+    artifact = Artifact.from_dict(Q4_003T["artifact"] | {"stacks_tag": "T1"})
+
+    spent = await society._read_coverage(artifact, 0, 0, society._generation_budget())
+
+    assert artifact.coverage is None
+    # The call was still made, and is charged to the statement.
+    assert spent == society.total_tokens_used == 15
+    assert [r.outcome for r in society.ledger.records] == ["coverage"]
+
+
+async def test_flat_verified_artifacts_are_read_by_another_agent(tmp_path: Path):
+    provider = CoverageProvider(NOTHING_COVERED, [FLAT_RESPONSE])
+    society = _society(tmp_path, _category(), provider)
+    society.use_peer_review = False
+
+    result = await society.run_generation(0)
+
+    verified = society.library.get_verified()
+    assert result.artifacts_verified == len(verified) == len(provider.asked) == 2
+    assert all(a.coverage == dict.fromkeys(LABELS, False) for a in verified)
+    readers = [r.agent_id for r in society.ledger.records if r.outcome == "coverage"]
+    assert sorted(readers) == sorted(agent.id for agent in society.agents)
+    assert all(reader != a.created_by for reader, a in zip(readers, verified))
+
+
+async def test_coverage_does_not_change_closure(tmp_path: Path):
+    # A committee artifact read as covering nothing still closes its tag.
+    provider = CoverageProvider(NOTHING_COVERED, GROUP_SESSION_RESPONSES)
+    society = _society(tmp_path, _category(), provider, n_agents=1)
+    society.use_working_groups = True
+    society.n_working_groups = 1
+    society.use_planning_panel = False
+
+    await society.run_generation(0)
+
+    (artifact,) = society.library.get_verified()
+    assert len(provider.asked) == 1
+    assert artifact.coverage == dict.fromkeys(LABELS, False)
+    assert society.goal is not None and society.goal.definitions[0].formalized
+    assert society.dependency_graph is not None
+    assert society.dependency_graph.nodes["T1"].status is TaskStatus.DONE
+
+
+def test_summary_prints_coverage(capsys: pytest.CaptureFixture[str]):
+    read = Artifact.from_dict(Q4_003T["artifact"] | {"coverage": D4_READ})
+    unread = Artifact.from_dict(Q4_003T["artifact"] | {"id": "Other-0a1b2c3d"})
+
+    print_coverage_summary([read, unread])
+
+    out = capsys.readouterr().out
+    assert "003T CategoryFibredInGroupoids: opening ✓ (1) ✗ (2) ✓" in out
+    assert "not read: 1" in out

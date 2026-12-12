@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from lms.accounting import AttemptRecord, CostLedger, statement_key
 from lms.artifacts import Artifact, ArtifactType, ArtifactLibrary, PendingReview
+from lms.coverage import parse_coverage_reply
 from lms.foundation import FoundationFile
 from lms.lean.interface import VerificationResult, VerificationStatus
 from lms.prompts import get_prompt
@@ -1052,6 +1053,40 @@ Include error messages and how you fixed them. Be detailed - this helps future a
 
         # Parse review from response
         return self._parse_review(response.content, response.usage)
+
+    async def read_coverage(
+        self,
+        artifact: Artifact,
+        parts: list[tuple[str, str]],
+        trace_store: TraceStore | None = None,
+    ) -> tuple[dict[str, bool] | None, TokenUsage | None]:
+        """Say which parts of its statement a verified artifact's code covers.
+
+        Args:
+            artifact: The artifact, holding the code Lean accepted
+            parts: The statement's labelled parts, from `statement_parts`
+            trace_store: Optional store the exchange is transcribed into
+
+        Returns:
+            Whether each part is covered, or None when the reply could not be
+            read as one answer per part; and the call's token usage
+        """
+        labels = [label for label, _ in parts]
+        user_content = get_prompt("coverage_review").content.format(
+            stacks_tag=artifact.stacks_tag or "None",
+            parts="\n\n".join(f"{label}: {text}" for label, text in parts),
+            lean_code=artifact.lean_code or "No code provided",
+            answer_lines="\n".join(f"{label}: covered|missing" for label in labels),
+        )
+        response = await self.provider.generate(
+            [Message(role="user", content=user_content)]
+        )
+        open_conversation(
+            trace_store, self.id, self.generation, "coverage", ""
+        ).add_exchange(
+            user_content, response.content, response.usage, response.thinking
+        )
+        return parse_coverage_reply(response.content, labels), response.usage
 
     def _parse_review(self, text: str, usage: TokenUsage | None = None) -> ReviewResult:
         """Parse review decision from LLM response.

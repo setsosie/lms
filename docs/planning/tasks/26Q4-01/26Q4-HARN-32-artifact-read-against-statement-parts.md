@@ -7,11 +7,11 @@
 | **Story Points** | 3 |
 | **Priority** | HIGH |
 | **Status** | 🔲 PENDING |
-| **Branch** | `26Q4-HARN-32-artifact-read-against-statement-parts` |
+| **Branch** | `26Q4-HARN-32-artifact-read-against-statement-parts` (part 1), `26Q4-HARN-32p2-review-knows-the-foundation` (part 2) |
 | **Dependencies** | None. `26Q4-HARN-33` depends on this card |
 | **Gate** | full |
 | **PR Size Target** | <500 lines (max 1000) |
-| **Parts** | single PR |
+| **Parts** | `0/2` shipped. Part 1: the coverage read (Scope 1 and 2). Part 2: the review that knows the foundation (Scope 3) and `scripts/coverage_agreement.py` |
 
 ---
 
@@ -154,3 +154,7 @@ uv run python scripts/coverage_agreement.py --run experiments/<a run with covera
 - **Added 2026-11-18 from batch q4,** after the user's D4 call on 003T: "We're going to have to figure out how to get the models to realize this is a good attempt, if not the exact answer."
 - **Sprint 5 found-work,** attempted after the committed scope; if it does not land by 2026-11-27 it carries to Sprint 6.
 - **Phase C** freezes at a named commit (Sprint 5 DoD 3). If this card lands after the freeze, Phase C runs without it unless the freeze moves. That choice is the user's.
+- **Split into two parts 2026-12-11** (the user's call). The coverage read alone came to 564 changed lines outside `docs/`, over the PR size target, so the size gate fired. Part 1 is Scope 1 and 2. Part 2 is Scope 3, `scripts/coverage_agreement.py` and the Outcome Demo.
+- **A `closing` part, added 2026-12-11.** In 8 of track B's 19 statements with a list, mathematics follows `\end{enumerate}`; in 06N4 it is the lemma's conclusion. That text is a part of its own, `closing`, unless it is only the bracketed source note. Only the first top-level list is split: in track A's 011R the second list ("Then we have …") sits whole inside `closing`. The split stays mechanical.
+- **Since this card was written,** #123 gave the reviewer the goal and the statement's text (`REVIEW_USER_PROMPT_V1_1`). Part 2 adds what is still missing: the foundation's entries and the valid-import line.
+- **Open, for part 2 or before the agreement run:** the coverage reader sees the statement's parts and the artifact's code, and not the foundation definitions the code builds on. For 003T it cannot see what `IsCartesianOverC` asserts. The Outcome Demo also needs a way to read coverage on artifacts already saved; no file above does that.

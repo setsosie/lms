@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import secrets
 import signal
 from collections.abc import Coroutine
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
 from lms.agent import Agent
+from lms.artifacts import Artifact
 from lms.config import SEED_SPACE, Config, ProviderConfig
 from lms.crash_log import CrashRecoveryLog, atomic_write_text
 from lms.goals import get_goal, list_goals, Goal
@@ -245,6 +247,26 @@ def _request_settings(provider: BaseLLMProvider) -> dict[str, Any]:
         "max_retries": config.max_retries,
         "settings_not_sent": provider.settings_not_sent(),
     }
+
+
+def print_coverage_summary(verified: list[Artifact]) -> None:
+    """Print how each verified artifact was read against its statement.
+
+    One line per artifact that was read, with a mark per part of the
+    statement, then the number of verified artifacts that were not read.
+    """
+    if not verified:
+        return
+    read = [a for a in verified if a.coverage is not None]
+    print("\nCoverage (verified artifacts, read against their statements)")
+    for artifact in read:
+        marks = " ".join(
+            f"{label} {'✓' if covered else '✗'}"
+            for label, covered in (artifact.coverage or {}).items()
+        )
+        name = re.sub(r"-[0-9a-f]{8}$", "", artifact.id)
+        print(f"  {artifact.stacks_tag} {name}: {marks}")
+    print(f"  not read: {len(verified) - len(read)}")
 
 
 async def run_experiment(
@@ -540,6 +562,7 @@ async def run_experiment(
     # Analyze results
     analysis = analyze_library(society.library, society.results)
     print_analysis(analysis)
+    print_coverage_summary(society.library.get_verified())
 
     # Print cumulative score
     total_created = len(society.library)
@@ -871,6 +894,7 @@ async def resume_experiment(
     # Analyze and save
     analysis = analyze_library(society.library, society.results)
     print_analysis(analysis)
+    print_coverage_summary(society.library.get_verified())
 
     print(f"\nToken Usage: {society.total_tokens_used:,} total")
 

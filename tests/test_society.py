@@ -1624,7 +1624,8 @@ class TestCommitteeCastScaling:
 
         assert result.artifacts_created == 1
         provider = society.provider
-        assert provider.call_count == 5
+        # 5 session turns + 1 coverage read of the verified artifact.
+        assert provider.call_count == 6
 
 
 # =============================================================================

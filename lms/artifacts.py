@@ -72,6 +72,10 @@ class Artifact:
     novelty_confidence: float | None = None
     novelty_evidence: list[str] = field(default_factory=list)
     novelty_candidates: list[str] = field(default_factory=list)
+    # Whether the code covers each part of its statement, by part label, as
+    # another agent read it after Lean accepted it. None is "not read": no
+    # read was made, or its reply could not be parsed.
+    coverage: dict[str, bool] | None = None
 
     @property
     def verified(self) -> bool:
@@ -119,6 +123,7 @@ class Artifact:
             "novelty_confidence": self.novelty_confidence,
             "novelty_evidence": self.novelty_evidence,
             "novelty_candidates": self.novelty_candidates,
+            "coverage": self.coverage,
         }
 
     @classmethod
@@ -150,6 +155,7 @@ class Artifact:
             novelty_confidence=d.get("novelty_confidence"),
             novelty_evidence=d.get("novelty_evidence", []),
             novelty_candidates=d.get("novelty_candidates", []),
+            coverage=d.get("coverage"),
         )
 
     @staticmethod

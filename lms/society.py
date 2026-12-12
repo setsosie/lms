@@ -28,6 +28,7 @@ from lms.artifacts import (
     Artifact,
     ArtifactType,
 )
+from lms.coverage import statement_parts
 from lms.crash_log import atomic_write_text
 from lms.dependency import DependencyGraph, TaskStatus
 from lms.foundation import FoundationFile, FoundationSnapshot
@@ -883,7 +884,9 @@ class Society:
             verify_results = await asyncio.gather(*verify_tasks)
 
             # Process verification results
-            for pending, verification in zip(approved_items, verify_results):
+            for turn, (pending, verification) in enumerate(
+                zip(approved_items, verify_results)
+            ):
                 artifact = pending.artifact
 
                 # If code was modified by reviewer, update the artifact
@@ -900,6 +903,9 @@ class Society:
                     creator_id = artifact.created_by
                     if creator_id in self.artifacts_by_agent:
                         self.artifacts_by_agent[creator_id]["verified"] += 1
+                    generation_tokens += await self._read_coverage(
+                        artifact, turn, generation, budget
+                    )
 
                     # Add to foundation for future generations to import,
                     # unless a gate failed: the next generation imports this
@@ -1258,6 +1264,57 @@ class Society:
         if budget is not None:
             budget.charge(result.tokens_used)
         return result, time.monotonic() - start
+
+    async def _read_coverage(
+        self, artifact: Artifact, turn: int, generation: int, budget: TokenBudget
+    ) -> int:
+        """Have an agent that did not write a verified artifact read its coverage.
+
+        The reader sees the statement's parts and the code Lean accepted, and
+        its read is stored on the artifact. The read is a record only: it does
+        not change whether the artifact is promoted or its tag closes.
+
+        The artifact stays "not read" when its tag names no goal statement,
+        when every agent wrote it, or when the token cap refuses the call.
+        Readers are taken in turn, as the review committee's are.
+
+        Returns:
+            The tokens the read cost, already added to the run's totals.
+        """
+        tag = (artifact.stacks_tag or "").strip("\"'")
+        definitions = self.goal.definitions if self.goal else []
+        statement = next((d for d in definitions if d.tag == tag), None)
+        outside = [agent for agent in self.agents if agent.id != artifact.created_by]
+        if statement is None or not outside or not budget.allow():
+            return 0
+        reader = outside[turn % len(outside)]
+        start = time.monotonic()
+        artifact.coverage, usage = await scoped(
+            f"g{generation}:coverage-{turn}:{reader.id}",
+            reader.read_coverage(
+                artifact, statement_parts(statement.content), self.trace_store
+            ),
+        )
+        budget.charge(usage)
+        tokens = usage.total_tokens if usage else 0
+        self.total_tokens_used += tokens
+        self.tokens_by_agent[reader.id] = (
+            self.tokens_by_agent.get(reader.id, 0) + tokens
+        )
+        self.ledger.record(
+            AttemptRecord(
+                statement_key=statement_key(
+                    artifact.stacks_tag, artifact.lean_code, artifact.natural_language
+                ),
+                agent_id=reader.id,
+                generation=generation,
+                prompt_tokens=usage.input_tokens if usage else 0,
+                completion_tokens=usage.output_tokens if usage else 0,
+                wall_clock_s=time.monotonic() - start,
+                outcome="coverage",
+            )
+        )
+        return tokens
 
     def _review_rng(self, generation: int) -> random.Random:
         """The generator that assigns this generation's peer reviews.
@@ -1894,7 +1951,7 @@ class Society:
             pending_reviews = surviving
 
         # ===== PHASE 5: VERIFICATION =====
-        for pending, group in pending_reviews:
+        for turn, (pending, group) in enumerate(pending_reviews):
             artifact = pending.artifact
             lean_code = artifact.lean_code or ""
 
@@ -1963,6 +2020,9 @@ class Society:
 
                 if verify_result is not None and verify_result.success:
                     artifacts_verified += 1
+                    generation_tokens += await self._read_coverage(
+                        artifact, turn, generation, budget
+                    )
 
                     # A gate failure blocks promotion but not the count: Lean
                     # did accept it. Leaving the task un-DONE is the point --
