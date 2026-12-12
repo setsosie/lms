@@ -70,10 +70,17 @@ _DECL_NAME_RE = re.compile(
     re.MULTILINE,
 )
 _LINE_COMMENT_RE = re.compile(r"--.*$", re.MULTILINE)
+_BLOCK_COMMENT_RE = re.compile(r"/-.*?-/", re.DOTALL)
 _FOUNDATION_IMPORT_RE = re.compile(
     r"^[ \t]*import[ \t]+LMS\.Foundation\b", re.MULTILINE
 )
-_BLOCK_COMMENT_RE = re.compile(r"/-.*?-/", re.DOTALL)
+
+
+def _uses_name(code: str, name: str) -> bool:
+    """Whether `name` appears in `code` as a whole identifier."""
+    pattern = rf"(?<![A-Za-z0-9_']){re.escape(name)}(?![A-Za-z0-9_'])"
+    return re.search(pattern, code) is not None
+
 
 # For `tag_name_matches`. Kind words and short function words say nothing
 # about which statement a tag is; everything else in its name does.
@@ -1286,21 +1293,37 @@ class Society:
         """A reviewer's MODIFY code, or None when it must not replace the original.
 
         A rewrite that removes the foundation import from code that imports
-        the foundation and names one of its entries undoes the reuse this
-        project measures, and usually no longer compiles. The original goes
-        to Lean instead.
+        the foundation and names something in it, seed included, no longer
+        compiles and undoes the reuse this project measures. The original
+        goes to Lean instead.
         """
         if rewrite is None or not _FOUNDATION_IMPORT_RE.search(original or ""):
             return rewrite
         if _FOUNDATION_IMPORT_RE.search(rewrite):
             return rewrite
-        if not self._derive_references(original or ""):
+        if not self._names_foundation_entry(original or ""):
             return rewrite
         print(
             f"  [review] MODIFY by {reviewer_id} not adopted: "
             f"drops {self.foundation.get_import_statement()}"
         )
         return None
+
+    def _names_foundation_entry(self, lean_code: str) -> bool:
+        """Whether the code uses a name the foundation holds, seed included.
+
+        `_derive_references` leaves the seed out on purpose: reuse is measured
+        against what agents built. Code that uses the seed's `Category` still
+        needs the foundation's import. Comments and names the code declares
+        itself do not count, as there.
+        """
+        code = _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", lean_code))
+        own = set(_DECL_NAME_RE.findall(code))
+        held = (*self.foundation.seed_entries, *self.foundation.entries)
+        return any(
+            entry.name and entry.name not in own and _uses_name(code, entry.name)
+            for entry in held
+        )
 
     async def _read_coverage(
         self,
@@ -2226,8 +2249,7 @@ class Society:
                 continue
             if generation is not None and entry.generation >= generation:
                 continue
-            pattern = rf"(?<![A-Za-z0-9_']){re.escape(name)}(?![A-Za-z0-9_'])"
-            if re.search(pattern, code):
+            if _uses_name(code, name):
                 refs.add(entry.artifact_id)
         return refs
 
