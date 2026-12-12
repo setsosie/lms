@@ -70,6 +70,9 @@ _DECL_NAME_RE = re.compile(
     re.MULTILINE,
 )
 _LINE_COMMENT_RE = re.compile(r"--.*$", re.MULTILINE)
+_FOUNDATION_IMPORT_RE = re.compile(
+    r"^[ \t]*import[ \t]+LMS\.Foundation\b", re.MULTILINE
+)
 _BLOCK_COMMENT_RE = re.compile(r"/-.*?-/", re.DOTALL)
 
 # For `tag_name_matches`. Kind words and short function words say nothing
@@ -817,7 +820,11 @@ class Society:
                         reviewer=agent.id,
                         approved=approved,
                         notes=review_result.reasoning,
-                        modified_code=review_result.modified_code,
+                        modified_code=self._adopted_rewrite(
+                            agent.id,
+                            pending.artifact.lean_code,
+                            review_result.modified_code,
+                        ),
                         tokens_used=review_result.tokens_used.total_tokens
                         if review_result.tokens_used
                         else 0,
@@ -1260,10 +1267,33 @@ class Society:
             trace_store=self.trace_store,
             goal_context=self._goal_header(),
             source_statement=self._statement_for_review(pending.artifact.stacks_tag),
+            foundation_context=self.foundation.get_context_for_agent(),
         )
         if budget is not None:
             budget.charge(result.tokens_used)
         return result, time.monotonic() - start
+
+    def _adopted_rewrite(
+        self, reviewer_id: str, original: str | None, rewrite: str | None
+    ) -> str | None:
+        """A reviewer's MODIFY code, or None when it must not replace the original.
+
+        A rewrite that removes the foundation import from code that imports
+        the foundation and names one of its entries undoes the reuse this
+        project measures, and usually no longer compiles. The original goes
+        to Lean instead.
+        """
+        if rewrite is None or not _FOUNDATION_IMPORT_RE.search(original or ""):
+            return rewrite
+        if _FOUNDATION_IMPORT_RE.search(rewrite):
+            return rewrite
+        if not self._derive_references(original or ""):
+            return rewrite
+        print(
+            f"  [review] MODIFY by {reviewer_id} not adopted: "
+            f"drops {self.foundation.get_import_statement()}"
+        )
+        return None
 
     async def _read_coverage(
         self, artifact: Artifact, turn: int, generation: int, budget: TokenBudget
@@ -1938,10 +1968,14 @@ class Society:
                 if review.decision == "MODIFY" and review.modified_code:
                     reviews_modified += 1
                     self.reviews_by_agent[reviewer.id]["modified"] += 1
-                    pending.artifact.lean_code = review.modified_code
-                    pending.artifact.notes = (
-                        pending.artifact.notes or ""
-                    ) + f"\n[Modified by {reviewer.id}]"
+                    rewrite = self._adopted_rewrite(
+                        reviewer.id, pending.artifact.lean_code, review.modified_code
+                    )
+                    if rewrite is not None:
+                        pending.artifact.lean_code = rewrite
+                        pending.artifact.notes = (
+                            pending.artifact.notes or ""
+                        ) + f"\n[Modified by {reviewer.id}]"
                 else:
                     reviews_approved += 1
                     self.reviews_by_agent[reviewer.id]["approved"] += 1

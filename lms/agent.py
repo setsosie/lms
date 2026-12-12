@@ -1003,13 +1003,14 @@ Include error messages and how you fixed them. Be detailed - this helps future a
         trace_store: TraceStore | None = None,
         goal_context: str = "",
         source_statement: str = "",
+        foundation_context: str = "",
     ) -> ReviewResult:
         """Review another agent's artifact before LEAN verification.
 
         A reviewer used to see only what the artifact's author wrote about
         it, so it could not tell a faithful formalization from one of a
-        different statement. It now also gets the goal and the goal's own
-        text of the statement the artifact is for.
+        different statement. It now also gets the goal, the goal's own text
+        of the statement the artifact is for, and what the foundation holds.
 
         Args:
             pending: The pending review containing the artifact to review
@@ -1018,6 +1019,8 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                 policy and required preamble
             source_statement: The goal's text of the statement the artifact
                 claims to formalize
+            foundation_context: The foundation's entries and how to import
+                them, as the agents that write code are told
 
         Returns:
             ReviewResult with decision, reasoning, and optional modified code
@@ -1031,6 +1034,7 @@ Include error messages and how you fixed them. Be detailed - this helps future a
         user_content = user_prompt.content.format(
             goal_context=goal_context or "No goal is set for this run.",
             source_statement=source_statement or "Not available.",
+            foundation_context=foundation_context or "Not available.",
             creator=artifact.created_by,
             artifact_type=artifact.type.value,
             description=artifact.natural_language,
