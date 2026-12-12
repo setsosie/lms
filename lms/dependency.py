@@ -31,10 +31,17 @@ def section_order(section: str) -> tuple[tuple[int, int | str], ...]:
     )
 
 
+#: How many times a partly covered task is offered without an artifact that
+#: covers more of it. Past that it stays partial and is left alone, so one
+#: statement nobody can finish does not take a group every generation.
+PARTIAL_OFFER_CAP = 3
+
+
 class TaskStatus(Enum):
     """Status of a task in the dependency graph."""
 
     DONE = "done"  # Verified and in Foundation.lean
+    PARTIAL = "partial"  # An artifact in Foundation.lean covers part of it
     IN_PROGRESS = "in_progress"  # Assigned to a WorkingGroup this gen
     AVAILABLE = "available"  # Dependencies met, ready to work on
     BLOCKED = "blocked"  # Dependencies not yet met
@@ -51,7 +58,9 @@ class DependencyNode:
     requires: list[str] = field(default_factory=list)  # ["CH4-CAT", "CH4-FUNCTOR"]
     unlocks: list[str] = field(default_factory=list)  # ["CH6-PRESHEAF", "CH7-SITE"]
     status: TaskStatus = TaskStatus.BLOCKED
-    artifact_id: str | None = None  # If DONE, which artifact solved it
+    # If DONE, the artifact that solved it; if partly covered, the one to extend
+    artifact_id: str | None = None
+    partial_offers: int = 0  # Offers since an artifact last covered more
 
     def priority_score(self) -> int:
         """Higher score = more things unlocked = higher priority."""
@@ -68,6 +77,7 @@ class DependencyNode:
             "unlocks": self.unlocks,
             "status": self.status.value,
             "artifact_id": self.artifact_id,
+            "partial_offers": self.partial_offers,
         }
 
     @classmethod
@@ -82,6 +92,7 @@ class DependencyNode:
             unlocks=data.get("unlocks", []),
             status=TaskStatus(data["status"]),
             artifact_id=data.get("artifact_id"),
+            partial_offers=data.get("partial_offers", 0),
         )
 
 
@@ -110,6 +121,9 @@ class DependencyGraph:
         re-assigned it and could only fail by redefinition collision
         (committee_real_b gens 2-3: "`LMS.Foundation.Category` has already
         been declared"). Rollback goes through `revert_done`, never here.
+
+        A partly covered task that is released goes back to PARTIAL, not to
+        AVAILABLE: its artifact is still in the foundation to be extended.
         """
         if tag not in self.nodes:
             return
@@ -117,13 +131,36 @@ class DependencyGraph:
         if node.status == TaskStatus.DONE and status != TaskStatus.DONE:
             print(f"  [graph] {tag} is DONE; refusing demotion to {status.value}")
             return
+        if status == TaskStatus.IN_PROGRESS and node.status == TaskStatus.PARTIAL:
+            node.partial_offers += 1
+        if status == TaskStatus.AVAILABLE and node.artifact_id is not None:
+            status = TaskStatus.PARTIAL
+            if node.partial_offers == PARTIAL_OFFER_CAP:
+                print(
+                    f"  [graph] {tag} is no longer offered: {PARTIAL_OFFER_CAP} "
+                    "offers without an artifact that covers more; it stays partial"
+                )
         node.status = status
         if artifact_id is not None:
             node.artifact_id = artifact_id
         self._recalculate_availability()
 
+    def mark_partial(self, tag: str, artifact_id: str) -> None:
+        """Record that `artifact_id` covers more of a task than anything before it.
+
+        The task stays open and is offered again, ahead of untouched ones,
+        and its dependents stay locked. A DONE task is left as it is.
+        """
+        node = self.nodes.get(tag)
+        if node is None or node.status == TaskStatus.DONE:
+            return
+        node.status = TaskStatus.PARTIAL
+        node.artifact_id = artifact_id
+        node.partial_offers = 0
+        self._recalculate_availability()
+
     def revert_done(self, tag: str) -> None:
-        """Explicitly withdraw a completed task.
+        """Explicitly withdraw a completed or partly covered task.
 
         The door `update_status` refuses to be: for when a task's verified
         artifact is later withdrawn (e.g. its foundation entry rolled back on
@@ -132,16 +169,21 @@ class DependencyGraph:
         if tag not in self.nodes:
             return
         node = self.nodes[tag]
-        if node.status != TaskStatus.DONE:
+        if node.status not in (TaskStatus.DONE, TaskStatus.PARTIAL):
             return
         node.status = TaskStatus.AVAILABLE
         node.artifact_id = None
+        node.partial_offers = 0
         self._recalculate_availability()
 
     def _recalculate_availability(self) -> None:
         """Recalculate which nodes are available based on dependencies."""
         for node in self.nodes.values():
-            if node.status in (TaskStatus.DONE, TaskStatus.IN_PROGRESS):
+            if node.status in (
+                TaskStatus.DONE,
+                TaskStatus.PARTIAL,
+                TaskStatus.IN_PROGRESS,
+            ):
                 continue
 
             # Check if all dependencies are DONE
@@ -157,9 +199,26 @@ class DependencyGraph:
                 node.status = TaskStatus.BLOCKED
 
     def available_tasks(self) -> list[DependencyNode]:
-        """Return tasks that are ready to be worked on, sorted by priority."""
-        available = [n for n in self.nodes.values() if n.status == TaskStatus.AVAILABLE]
-        return sorted(available, key=lambda n: n.priority_score(), reverse=True)
+        """Return tasks that are ready to be worked on, sorted by priority.
+
+        Partly covered tasks come first, until `PARTIAL_OFFER_CAP` offers have
+        passed without one being covered further.
+        """
+        offered = [
+            n
+            for n in self.nodes.values()
+            if n.status == TaskStatus.AVAILABLE
+            or (n.status == TaskStatus.PARTIAL and n.partial_offers < PARTIAL_OFFER_CAP)
+        ]
+        return sorted(
+            offered,
+            key=lambda n: (n.status == TaskStatus.PARTIAL, n.priority_score()),
+            reverse=True,
+        )
+
+    def partial_tasks(self) -> list[DependencyNode]:
+        """Return tasks an artifact covers in part."""
+        return [n for n in self.nodes.values() if n.status == TaskStatus.PARTIAL]
 
     def blocked_tasks(self) -> list[DependencyNode]:
         """Return tasks that are waiting on dependencies."""
@@ -216,8 +275,19 @@ class DependencyGraph:
                 name=defn.name,
                 chapter=chapter,
                 section=defn.section,
-                status=TaskStatus.DONE if defn.formalized else TaskStatus.BLOCKED,
-                artifact_id=defn.artifact_ids[0] if defn.artifact_ids else None,
+                status=(
+                    TaskStatus.DONE
+                    if defn.formalized
+                    else TaskStatus.PARTIAL
+                    if defn.partial
+                    else TaskStatus.BLOCKED
+                ),
+                # A partly covered statement is extended from its latest artifact.
+                artifact_id=(
+                    defn.artifact_ids[-1 if defn.partial else 0]
+                    if defn.artifact_ids
+                    else None
+                ),
             )
             graph.add_node(node)
 

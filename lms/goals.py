@@ -120,6 +120,10 @@ class StacksDefinition:
     content: str  # The actual mathematical content
     formalized: bool = False  # Has this been formalized?
     artifact_ids: list[str] = field(default_factory=list)  # Artifacts addressing this
+    # A verified artifact covers some parts of the statement and not these.
+    # The statement stays open; its last artifact is the one to extend.
+    partial: bool = False
+    missing: list[str] = field(default_factory=list)
     # Tags this statement is built from, as the source states them. None means
     # the goal states no edges and the dependency graph infers them instead.
     requires: list[str] | None = None
@@ -233,8 +237,27 @@ class Goal:
         for defn in self.definitions:
             if defn.tag == normalized_tag:
                 defn.formalized = True
+                defn.partial, defn.missing = False, []
                 defn.artifact_ids.append(artifact_id)
                 return
+
+    def mark_partial(self, tag: str, artifact_id: str, missing: list[str]) -> bool:
+        """Record an artifact that covers a statement except for `missing`.
+
+        Returns whether it was recorded: only an artifact that leaves fewer
+        parts missing than what the statement already has counts, and a
+        formalized statement is not reopened.
+        """
+        normalized_tag = tag.strip("\"'")
+        for defn in self.definitions:
+            if defn.tag != normalized_tag:
+                continue
+            if defn.formalized or (defn.partial and len(defn.missing) <= len(missing)):
+                return False
+            defn.partial, defn.missing = True, list(missing)
+            defn.artifact_ids.append(artifact_id)
+            return True
+        return False
 
     def withdraw(self, artifact_ids: set[str]) -> list[str]:
         """Remove these artifacts from the goal; return the tags left with none."""
@@ -246,6 +269,7 @@ class Goal:
             defn.artifact_ids = remaining
             if not remaining:
                 defn.formalized = False
+                defn.partial, defn.missing = False, []
                 reopened.append(defn.tag)
         return reopened
 
@@ -275,6 +299,8 @@ class Goal:
         for entry, d in zip(data["definitions"], self.definitions):
             if d.requires is not None:
                 entry["requires"] = d.requires
+            if d.partial:
+                entry["partial"], entry["missing"] = True, d.missing
         if self.allowed_imports is not None:
             data["allowed_imports"] = self.allowed_imports
         # Always written, even as null: a goal.json without the key predates
