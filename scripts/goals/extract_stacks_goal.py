@@ -263,17 +263,60 @@ def build_goal(
     }
 
 
-PREAMBLE_KERNEL = """/-
+# Agents copy a goal's preamble to the top of their code, and copy every path
+# and name in it. So each module is a real `import` line and each declaration
+# its real name at the pinned Mathlib: a wildcard such as `Foo.*` came back as
+# a guessed module (`Foo.Basic`) and a guessed namespace (`open Foo`).
+PREAMBLE_TRACK_A = """/-
   SHARED KERNEL: build ON Mathlib, do not rebuild it.
 
-  - Import Mathlib freely; prefer Mathlib.CategoryTheory.* as the substrate.
-  - Extend what exists (e.g. CategoryTheory.FiberedCategory.*) instead of
-    redefining it. A statement Mathlib already has is calibration only (N0)
-    and must not be re-proved from scratch.
-  - Cite the Stacks tag of the statement you formalize in a comment:
-    `-- Stacks Tag 02XM`.
+  - Mathlib's homology API is imported below. Build on it instead of
+    redefining it: `HomologicalComplex`, `CategoryTheory.ShortComplex` and
+    bicomplexes (`HomologicalComplex₂`).
+  - A statement Mathlib already has is calibration only (N0) and must not
+    be re-proved from scratch.
+  - Import any other Mathlib module only by a path you are sure exists.
+  - Cite the Stacks tag of the statement you formalize: `-- Stacks Tag 02XM`.
   - The compiled LMS corpus (LMS.Foundation) is importable and openable.
--/"""
+-/
+
+import Mathlib.Algebra.Homology.HomologicalComplex
+import Mathlib.Algebra.Homology.ShortComplex.Homology
+import Mathlib.Algebra.Homology.HomologicalBicomplex
+
+open CategoryTheory"""
+
+PREAMBLE_TRACK_B = """/-
+  SHARED KERNEL: build ON Mathlib, do not rebuild it.
+
+  - Mathlib's fibred-category API is imported below. Extend it instead of
+    redefining it: `Functor.IsHomLift p f φ`, `Functor.IsCartesian p f φ`,
+    `Functor.IsStronglyCartesian p f φ`, `Functor.IsPreFibered p`,
+    `Functor.IsFibered p` and `Functor.Fiber p S`, all in `CategoryTheory`.
+  - A statement Mathlib already has is calibration only (N0) and must not
+    be re-proved from scratch.
+  - Import any other Mathlib module only by a path you are sure exists.
+  - Cite the Stacks tag of the statement you formalize: `-- Stacks Tag 02XM`.
+  - The compiled LMS corpus (LMS.Foundation) is importable and openable.
+-/
+
+import Mathlib.CategoryTheory.FiberedCategory.HomLift
+import Mathlib.CategoryTheory.FiberedCategory.Cartesian
+import Mathlib.CategoryTheory.FiberedCategory.Fibered
+import Mathlib.CategoryTheory.FiberedCategory.Fiber
+
+open CategoryTheory"""
+
+DESCRIPTION_TRACK_B = (
+    "Formalize the fibred-category layer of the shared kernel: categories over a "
+    "category, (strongly) cartesian morphisms, fibred categories and their 2-category, "
+    "inertia, categories fibred in groupoids/sets/setoids, split fibred categories vs "
+    "presheaves of categories, representable CFGs, the 2-Yoneda lemma, and descent data "
+    "in fibred categories. This bridges the compiled WC-3 2-category corpus to the "
+    "sites/stacks layer. Build ON Mathlib's fibred-category API (`Functor.IsCartesian`, "
+    "`Functor.IsFibered` and their neighbours); novelty is measured by the N0/N1 "
+    "classifier, not assumed."
+)
 
 
 def main() -> None:
@@ -284,18 +327,10 @@ def main() -> None:
 
     track_b = build_goal(
         name="Shared Kernel Track B: Fibred Categories and Descent",
-        description=(
-            "Formalize the fibred-category layer of the shared kernel: categories over a "
-            "category, (strongly) cartesian morphisms, fibred categories and their 2-category, "
-            "inertia, categories fibred in groupoids/sets/setoids, split fibred categories vs "
-            "presheaves of categories, representable CFGs, the 2-Yoneda lemma, and descent data "
-            "in fibred categories. This bridges the compiled WC-3 2-category corpus to the "
-            "sites/stacks layer. Build ON Mathlib (extend CategoryTheory.FiberedCategory.*); "
-            "novelty is measured by the N0/N1 classifier, not assumed."
-        ),
+        description=DESCRIPTION_TRACK_B,
         source="The Stacks Project, Chapter 4 §32-41 and Chapter 8 §3 (https://stacks.math.columbia.edu)",
         picks=[(TRACK_B_CATEGORIES, cats), (TRACK_B_STACKS, stx)],
-        preamble=PREAMBLE_KERNEL,
+        preamble=PREAMBLE_TRACK_B,
     )
     (OUT / "stacks_kernel_track_b.json").write_text(
         json.dumps(track_b, indent=2) + "\n"
@@ -313,7 +348,7 @@ def main() -> None:
         ),
         source="The Stacks Project, Chapter 12 §20-25 (https://stacks.math.columbia.edu)",
         picks=[(TRACK_A_HOMOLOGY, hom)],
-        preamble=PREAMBLE_KERNEL,
+        preamble=PREAMBLE_TRACK_A,
     )
     (OUT / "stacks_kernel_track_a.json").write_text(
         json.dumps(track_a, indent=2) + "\n"
