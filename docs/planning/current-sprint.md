@@ -47,7 +47,7 @@ time.
 | Metric | Value |
 |--------|-------|
 | Committed points | 7 |
-| Delivered | 0 of 7 committed (HARN-32, -33, -20 all 🔲) |
+| Delivered | 3 of 7 committed (HARN-32 ✅; -33 and -20 🔲) |
 | Server runs | `lms-26Q4-r01` queued 2026-12-08, not yet pulled (outside committed scope); DoD 4's batch not yet built |
 | Human read | D4 queue, 37 + 10 statements, unpointed |
 | Stretch | 0 |
@@ -76,7 +76,7 @@ Carried from Sprint 5.
 | 26Q4-HARN-24: A tag closes only on an artifact that is that tag's statement | 2 | HIGH | HARN | ✅ DONE | #110 | From r6 (batch q1). Rule A (name match) chosen 2026-11-13; spec in the card. A renamed `Category` still passes rule A on 20 of track B's 40 tags; the coverage read (`-32`/`-33`) is what catches it |
 | 26Q3-HARN-25: Proof sketches become open leaves | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Phase C preparation |
 | 26Q3-HARN-28: Theorem cards and statement pinning | 5 | MEDIUM | HARN | ⏭ Sprint 7 | — | Not committed here. Holds the ANT arc → goal converter; no ANT goal exists without it |
-| 26Q4-HARN-32: A verified artifact is read against its statement, part by part | 3 | HIGH | HARN | 🔲 PENDING | — | From batch q4's D4 partial credit on 003T. Before the freeze |
+| 26Q4-HARN-32: A verified artifact is read against its statement, part by part | 3 | HIGH | HARN | ✅ DONE | #133 (1/2), #134 (2/2) | From batch q4's D4 partial credit on 003T. Before the freeze. The card's Outcome Demo (model reads against D4 grades on the 31 saved artifacts) has not run: nothing yet reads saved artifacts, and `references/d4_coverage.json` does not exist |
 | 26Q4-HARN-33: A statement covered in part stays open, and the next group extends it | 3 | HIGH | HARN | 🔲 PENDING | — | Needs `-32` and `-24`. Before the freeze |
 
 ## Planned
@@ -137,6 +137,11 @@ the planning tooling). Cards for this sprint live under
 `docs/planning/tasks/26Q4-01/`.
 
 ## Sync Log
+
+- **2026-12-11** — 1 task reconciled: `26Q4-HARN-32` ✅ (#133 part 1/2 and #134 part 2/2,
+  both merged 2026-12-12 UTC). Delivered 0 → 3 of 7 committed pts. `-33` is unblocked and
+  not started; `-20` held at 🔲. The agreement run in `-32`'s Outcome Demo is still owed
+  and has no card.
 
 - **2026-12-11** — 0 tasks reconciled: nothing has merged since #130 and no PR is open.
   Delivered 0 → 0 of 7 committed pts. The Sprint 6 Summary table still carried Sprint 5's
