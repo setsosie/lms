@@ -63,6 +63,13 @@ def statement_parts(content: str) -> list[tuple[str, str]]:
     return [(label, text) for label, text in parts if text]
 
 
+def coverage_marks(coverage: dict[str, bool]) -> str:
+    """One mark per part, as summaries print it: ``opening ✓ (1) ✗ (2) ✓``."""
+    return " ".join(
+        f"{label} {'✓' if covered else '✗'}" for label, covered in coverage.items()
+    )
+
+
 def parse_coverage_reply(reply: str, labels: list[str]) -> dict[str, bool] | None:
     """Read a reviewer's ``<label>: covered|missing`` lines.
 
