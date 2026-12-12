@@ -11,7 +11,7 @@
 | **Dependencies** | None. `26Q4-HARN-33` depends on this card |
 | **Gate** | full |
 | **PR Size Target** | <500 lines (max 1000) |
-| **Parts** | `0/2` shipped. Part 1: the coverage read (Scope 1 and 2). Part 2: the review that knows the foundation (Scope 3) and `scripts/coverage_agreement.py` |
+| **Parts** | `1/2` shipped (#133). Part 1: the coverage read (Scope 1 and 2). Part 2: the review that knows the foundation (Scope 3) and `scripts/coverage_agreement.py` |
 
 ---
 
@@ -157,4 +157,12 @@ uv run python scripts/coverage_agreement.py --run experiments/<a run with covera
 - **Split into two parts 2026-12-11** (the user's call). The coverage read alone came to 564 changed lines outside `docs/`, over the PR size target, so the size gate fired. Part 1 is Scope 1 and 2. Part 2 is Scope 3, `scripts/coverage_agreement.py` and the Outcome Demo.
 - **A `closing` part, added 2026-12-11.** In 8 of track B's 19 statements with a list, mathematics follows `\end{enumerate}`; in 06N4 it is the lemma's conclusion. That text is a part of its own, `closing`, unless it is only the bracketed source note. Only the first top-level list is split: in track A's 011R the second list ("Then we have …") sits whole inside `closing`. The split stays mechanical.
 - **Since this card was written,** #123 gave the reviewer the goal and the statement's text (`REVIEW_USER_PROMPT_V1_1`). Part 2 adds what is still missing: the foundation's entries and the valid-import line.
+- **Part 1 merged 2026-12-12 UTC as #133.** Its pre-merge review found nothing blocking. What it left open, none of it fixed yet:
+  - **The reader can be the agent whose MODIFY wrote the code.** "Outside" excludes only `created_by`. In committee mode the turn order picks the agent that reviewed the artifact, and q4 had 106 of 120 reviews as MODIFY.
+  - **The read sits between Lean's acceptance and promotion.** A provider error on the coverage call leaves a gate record saying verified and no artifact in the library or foundation. Reading after promotion and closure would make "record only" structural.
+  - **In flat mode the token cap does not stop a coverage read.** Flat proposals are never charged to the generation's budget; the gap predates #133.
+  - **026B and 04SC split into a sentence fragment.** Their goal text is trimmed, and 026B's list is never closed, so its last part also carries the source note.
+  - **Some realistic replies read as "not read":** `Opening: covered`, `(1): missing - no lift`, `1. opening: covered`. Nothing was wrongly accepted in 38 probed shapes.
+  - **Tests:** `tests/test_goal_context.py` lets any call without a system prompt pass, not only the coverage read. No test covers the three skip branches of `_read_coverage`, flat-mode closure, or the committee reader's identity.
+  - **Summary:** flat-mode ids print as `definition-Category`.
 - **Open, for part 2 or before the agreement run:** the coverage reader sees the statement's parts and the artifact's code, and not the foundation definitions the code builds on. For 003T it cannot see what `IsCartesianOverC` asserts. The Outcome Demo also needs a way to read coverage on artifacts already saved; no file above does that.
