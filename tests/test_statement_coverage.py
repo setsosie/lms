@@ -50,6 +50,16 @@ def test_parts_keep_a_nested_list_inside_its_item():
     assert parts["(2)"].strip() == "outer two"
 
 
+def test_parts_keep_what_follows_the_list_as_closing():
+    # A lemma's conclusion can come after its list of assumptions; the source
+    # note that ends every statement is not a part.
+    parts = dict(statement_parts(_statement("06N4")))
+    assert list(parts) == ["opening", "(1)", "(2)", "(3)", "closing"]
+    assert parts["closing"] == (
+        "Then the fibre product $x \\times_y z$ exists and is isomorphic to $w$."
+    )
+
+
 def test_coverage_reply_is_read_per_part():
     reply = "opening: covered\n(1): missing\nReason: no lift is said to exist.\n(2): covered"
     assert parse_coverage_reply(reply, LABELS) == {
