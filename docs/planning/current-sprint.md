@@ -46,9 +46,9 @@ time.
 
 | Metric | Value |
 |--------|-------|
-| Committed points | 11 |
-| Delivered | 10 of 11 committed (HARN-13, -15, -19, -24); found work 10 more (CHORE-06, -07, HARN-29, -30, -31) |
-| Server runs | batches q2, q3, q4, q5 and the §7 density run read |
+| Committed points | 7 |
+| Delivered | 0 of 7 committed (HARN-32, -33, -20 all 🔲) |
+| Server runs | `lms-26Q4-r01` queued 2026-12-08, not yet pulled (outside committed scope); DoD 4's batch not yet built |
 | Human read | D4 queue, 37 + 10 statements, unpointed |
 | Stretch | 0 |
 | Window | 2026-12-08 → 2026-12-19 |
@@ -69,7 +69,6 @@ Carried from Sprint 5.
 
 | Task | Points | Priority | Epic | Status | PR / Branch | Notes |
 |------|--------|----------|------|--------|-------------|-------|
-
 | 26Q4-HARN-13: Decide what a decisive N1 means at Gate 4 | 2 | HIGH | HARN | ✅ DONE | #111 | Before the freeze. **Option (a) chosen 2026-11-18:** during calibration no N1 counts without D4 review. Built in #111: Gate 4 now passes nothing on its own (the card's "choice working"). D4 verdicts, written per run in `review_log.json`, are what count, so CVFN and every Phase C arm read 0 until they exist |
 | 26Q4-HARN-15: Name search can't read N0 without checking the statement | 3 | HIGH | HARN | ✅ DONE | #118 | Before the freeze. **Option (c) chosen 2026-11-18:** a name or Loogle hit reads INCONCLUSIVE now; N0 on Lean confirmation is a later card. All 10 control N0s came from name search, so D3's bar likely becomes "decisive N1 = 0". The card's Notes record a neighbouring `.{u}` label-token leak from #82's review |
 | 26Q4-HARN-19: The merged foundation means what each artifact verified alone | 3 | HIGH | HARN | ✅ DONE | #128 | Before the freeze. **Section approach chosen 2026-11-18:** each artifact's own `section` carries its universe context, extending `26Q4-HARN-31`'s (#107). Starts after #105 and #107 merge |
@@ -139,6 +138,13 @@ the planning tooling). Cards for this sprint live under
 
 ## Sync Log
 
+- **2026-12-11** — 0 tasks reconciled: nothing has merged since #130 and no PR is open.
+  Delivered 0 → 0 of 7 committed pts. The Sprint 6 Summary table still carried Sprint 5's
+  numbers (11 committed, 10 delivered, batches q2–q5); it now reads 7 committed, 0
+  delivered. `26Q4-HARN-20` held at 🔲: #120 carries its fix, and the card's criteria are
+  still template text. `-32` and `-33` not started. Round `lms-26Q4-r01` (queued
+  2026-12-08) is not yet pulled.
+
 - **2026-12-08** — Sprint 5 closed at 20/27 pts (committed 10/11), rules
   settled but not decided and not frozen, archived to
   `archive/sprint-05-26Q4-01.md`. Sprint 6 opened 2026-12-08 → 2026-12-19 at
@@ -179,4 +185,4 @@ the planning tooling). Cards for this sprint live under
 
 ---
 
-*Last Updated: 2026-12-08*
+*Last Updated: 2026-12-11*
