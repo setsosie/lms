@@ -380,6 +380,16 @@ def detect_mathlib_rev(project_dir: Path | str) -> str | None:
     return None
 
 
+#: What the name grep raises when it does not finish: it ran out of time, it
+#: could not be started, or its output was not UTF-8. Each is a search that
+#: did not run, and must not read as "no such name in Mathlib".
+_GREP_FAILURES: tuple[type[Exception], ...] = (
+    subprocess.TimeoutExpired,
+    OSError,
+    UnicodeDecodeError,
+)
+
+
 class MathlibNameSearch:
     """Stage 1: declaration-name grep over a local Mathlib source tree."""
 
@@ -413,18 +423,23 @@ class MathlibNameSearch:
             rf"\s+([A-Za-z_][A-Za-z0-9_.']*\.)?{re.escape(last)}\b"
         )
         assert self._grep is not None
-        proc = subprocess.run(
-            [
-                self._grep,
-                "-rInE",
-                "--include=*.lean",
-                pattern,
-                str(self.mathlib_dir / "Mathlib"),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        try:
+            proc = subprocess.run(
+                [
+                    self._grep,
+                    "-rInE",
+                    "--include=*.lean",
+                    pattern,
+                    str(self.mathlib_dir / "Mathlib"),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except _GREP_FAILURES as exc:
+            return StageOutcome(
+                self.stage, available=False, error=f"grep failed: {exc}"[:500]
+            )
         # grep exits 1 on "no matches", which is a result, not a failure.
         if proc.returncode not in (0, 1):
             return StageOutcome(

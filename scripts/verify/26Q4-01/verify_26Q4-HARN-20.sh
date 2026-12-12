@@ -8,7 +8,19 @@
 # Behavior is proven in tests/ (CI runs it every commit) — call pytest on it from here.
 set -e
 
-# TODO: fill in checks once acceptance criteria are written.
-# Pattern: numbered comment sections, one-line grep/test/pytest/ruff checks.
+# 1. The name grep's failures are named and caught
+grep -q "_GREP_FAILURES" lms/novelty/mathlib_search.py
+grep -q "except _GREP_FAILURES" lms/novelty/mathlib_search.py
+
+# 2. The HTTP backends' failures stay caught
+grep -q "except _HTTP_FAILURES" lms/novelty/mathlib_search.py
+
+# 3. Tests
+uv run pytest tests/test_search_failures.py -q
+
+# 4. Quality
+uv run ruff check lms/novelty tests/test_search_failures.py
+uv run ruff format --check lms/novelty tests/test_search_failures.py
+uv run mypy lms/novelty
 
 echo "26Q4-HARN-20: verification passed"
