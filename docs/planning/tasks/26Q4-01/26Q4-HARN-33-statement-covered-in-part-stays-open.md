@@ -7,11 +7,11 @@
 | **Story Points** | 3 |
 | **Priority** | HIGH |
 | **Status** | 🔲 PENDING |
-| **Branch** | `26Q4-HARN-33-statement-covered-in-part-stays-open` |
+| **Branch** | `26Q4-HARN-33-statement-covered-in-part-stays-open` (part 1), `26Q4-HARN-33p2-partial-brief-and-summary` (part 2) |
 | **Dependencies** | `26Q4-HARN-32` (the coverage read); `26Q4-HARN-24` (tag closure by the name rule), which edits the same closure code, so it lands first |
 | **Gate** | full |
 | **PR Size Target** | <500 lines (max 1000) |
-| **Parts** | single PR |
+| **Parts** | `2`. Part 1: the PARTIAL status, the closure decision, the offer cap and withdrawal. Part 2: the brief a group gets for a PARTIAL tag, and the run summary |
 
 ---
 
@@ -152,3 +152,9 @@ grep -h "\[goal\] .* partial:\|closed without a coverage read" <round>/back/lms_
 - **Added 2026-11-18 from batch q4,** with `26Q4-HARN-32`.
 - **Sprint 5 found-work,** attempted after the committed scope; if it does not land by 2026-11-27 it carries to Sprint 6.
 - **This card changes what Phase C reads** (reuse and the ratchet). If it lands after the harness freeze (Sprint 5 DoD 3), Phase C runs without it unless the freeze moves. That choice is the user's.
+- **Split in two on 2026-12-11,** under this card's size gate (status and closure first, then the brief). The user asked on 2026-12-11 for as much of the sprint's remaining work as possible; the split is Claude's call under that request.
+- **Part 1: the closure decision runs after the coverage read, not where DONE was set.** `26Q4-HARN-32` part 2 moved the read to the end of the generation, so that a read that fails loses nothing Lean accepted. `_close_or_partial` therefore runs once the reads are done, in a `finally`: a read that raises still closes its tags, as "closed without a coverage read".
+- **Part 1: what the goal entry lists.** `artifact_ids` holds the artifacts that decide the statement: each partial one that left fewer parts missing than the one before, then the one that closed it. An artifact that covers no more than what is there stays in the foundation and is not listed.
+- **Part 1: a withdrawal re-judges what is left.** When the build rolls back the artifact that completed a statement and the partial one it extended stays, the tag goes back to PARTIAL with that artifact's missing parts, not to DONE or AVAILABLE.
+- **Part 1: `tests/test_statement_coverage.py::test_coverage_does_not_change_closure` is removed.** It pinned the behaviour this card replaces; `test_a_committee_run_closes_a_statement_as_far_as_it_was_covered` takes its place.
+- **Part 1: iterative mode goes through the same helper.** It has no coverage read, so every closure there prints `closed without a coverage read`.

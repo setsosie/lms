@@ -216,24 +216,6 @@ async def test_flat_verified_artifacts_are_read_by_another_agent(tmp_path: Path)
     assert all(reader != a.created_by for reader, a in zip(readers, verified))
 
 
-async def test_coverage_does_not_change_closure(tmp_path: Path):
-    # A committee artifact read as covering nothing still closes its tag.
-    provider = CoverageProvider(NOTHING_COVERED, GROUP_SESSION_RESPONSES)
-    society = _society(tmp_path, _category(), provider, n_agents=1)
-    society.use_working_groups = True
-    society.n_working_groups = 1
-    society.use_planning_panel = False
-
-    await society.run_generation(0)
-
-    (artifact,) = society.library.get_verified()
-    assert len(provider.asked) == 1
-    assert artifact.coverage == dict.fromkeys(LABELS, False)
-    assert society.goal is not None and society.goal.definitions[0].formalized
-    assert society.dependency_graph is not None
-    assert society.dependency_graph.nodes["T1"].status is TaskStatus.DONE
-
-
 def test_summary_prints_coverage(capsys: pytest.CaptureFixture[str]):
     read = Artifact.from_dict(Q4_003T["artifact"] | {"coverage": D4_READ})
     unread = Artifact.from_dict(Q4_003T["artifact"] | {"id": "Other-0a1b2c3d"})

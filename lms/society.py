@@ -535,13 +535,35 @@ class Society:
                 for artifact_id in withdrawn
                 if self.library.artifacts[artifact_id].generation >= generation
             }
+        touched = [
+            defn
+            for defn in self.goal.definitions
+            if withdrawn.intersection(defn.artifact_ids)
+        ]
         reopened = self.goal.withdraw(withdrawn)
-        if not reopened:
-            return
-        print(f"  [goal] reopened, nothing in the foundation: {', '.join(reopened)}")
-        if self.dependency_graph is not None:
-            for tag in reopened:
-                self.dependency_graph.revert_done(tag)
+        if reopened:
+            print(
+                f"  [goal] reopened, nothing in the foundation: {', '.join(reopened)}"
+            )
+        for defn in touched:
+            if self.dependency_graph is not None:
+                self.dependency_graph.revert_done(defn.tag)
+            # What is left decides the statement again: an artifact that
+            # completed it may be gone while the partial one it extended stays.
+            kept, defn.artifact_ids = defn.artifact_ids, []
+            defn.formalized, defn.partial, defn.missing = False, False, []
+            for artifact_id in kept:
+                backing = self.library.artifacts.get(artifact_id)
+                if backing is not None:
+                    self._close_or_partial(defn.tag, backing)
+                    continue
+                # The seed, or an artifact from before this run: it closed
+                # the statement and nothing here can say otherwise.
+                self.goal.mark_formalized(defn.tag, artifact_id)
+                if self.dependency_graph is not None:
+                    self.dependency_graph.update_status(
+                        defn.tag, TaskStatus.DONE, artifact_id
+                    )
 
     async def _write_and_build_foundation(self) -> bool:
         """Write the foundation and recompile so imports see current contents.
@@ -899,6 +921,7 @@ class Society:
 
             # Process verification results
             to_read: list[tuple[int, Artifact, str | None]] = []
+            to_close: list[tuple[str, Artifact]] = []
             for turn, (pending, verification) in enumerate(
                 zip(approved_items, verify_results)
             ):
@@ -976,14 +999,19 @@ class Society:
                     and artifact.verified
                     and self._closes_tag(artifact.stacks_tag, artifact)
                 ):
-                    self.goal.mark_formalized(artifact.stacks_tag, artifact.id)
+                    to_close.append((artifact.stacks_tag, artifact))
 
             # Coverage is read last. Everything Lean accepted is already kept
-            # and counted, so a read that fails loses none of it.
-            for turn, artifact, rewriter in to_read:
-                generation_tokens += await self._read_coverage(
-                    artifact, turn, generation, budget, rewriter
-                )
+            # and counted, so a read that fails loses none of it: the tags
+            # still close, on whatever was read.
+            try:
+                for turn, artifact, rewriter in to_read:
+                    generation_tokens += await self._read_coverage(
+                        artifact, turn, generation, budget, rewriter
+                    )
+            finally:
+                for tag, artifact in to_close:
+                    self._close_or_partial(tag, artifact)
 
         # Add rejected items to library (unverified, with rejection reason)
         for pending in review_queue.get_rejected():
@@ -1129,6 +1157,44 @@ class Society:
             f'declares {declared or "nothing"}, none matches "{name}"'
         )
         return False
+
+    def _close_or_partial(self, tag: str, artifact: Artifact) -> None:
+        """Close `tag` on an artifact that declares its statement, as far as it covers it.
+
+        The one place closure is decided, after promotion, the name rule and
+        the coverage read. Every part covered closes the tag, and so does an
+        artifact nobody read. Some parts missing leaves the tag partial, with
+        the artifact kept for the next group to extend. No part covered means
+        the artifact is some other statement, and it closes nothing.
+        """
+        graph = self.dependency_graph
+        coverage = artifact.coverage or {}
+        missing = [label for label, covered in coverage.items() if not covered]
+        name = re.sub(r"-[0-9a-f]{8}$", "", artifact.id)
+        if not missing:
+            if artifact.coverage is None:
+                print(f"  [goal] {tag} closed without a coverage read")
+            if graph is not None:
+                graph.update_status(tag, TaskStatus.DONE, artifact.id)
+            if self.goal:
+                self.goal.mark_formalized(tag, artifact.id)
+            return
+        if len(missing) == len(coverage):
+            print(
+                f"  [goal] {tag} not closed by {name}: covers no part of the statement"
+            )
+        elif self.goal and self.goal.mark_partial(tag, artifact.id, missing):
+            covered = ", ".join(label for label in coverage if label not in missing)
+            print(
+                f"  [goal] {tag} partial: {name} covers {covered}; "
+                f"missing {', '.join(missing)}"
+            )
+            if graph is not None:
+                graph.mark_partial(tag, artifact.id)
+            return
+        # Nothing new: the tag goes back to what it was, open or partial.
+        if graph is not None:
+            graph.update_status(tag, TaskStatus.AVAILABLE)
 
     def _release_gate_blocked_task(self, tag: str, artifact: Artifact) -> None:
         """Offer a task again after a gate kept its artifact out.
@@ -1643,7 +1709,7 @@ class Society:
                         and artifact.stacks_tag
                         and self._closes_tag(artifact.stacks_tag, artifact)
                     ):
-                        self.goal.mark_formalized(artifact.stacks_tag, artifact.id)
+                        self._close_or_partial(artifact.stacks_tag, artifact)
 
                 # Add to library
                 self.library.add(artifact)
@@ -2026,6 +2092,7 @@ class Society:
 
         # ===== PHASE 5: VERIFICATION =====
         to_read: list[tuple[int, Artifact, str | None]] = []
+        to_close: list[tuple[str, Artifact]] = []
         for turn, (pending, group) in enumerate(pending_reviews):
             artifact = pending.artifact
             lean_code = artifact.lean_code or ""
@@ -2112,13 +2179,7 @@ class Society:
                         # compiled and may be useful whatever it declares,
                         # but only the tag's own statement closes the tag.
                         if self._closes_tag(group.config.task_tag, artifact):
-                            self.dependency_graph.update_status(
-                                group.config.task_tag, TaskStatus.DONE, artifact.id
-                            )
-                            if self.goal and artifact.stacks_tag:
-                                self.goal.mark_formalized(
-                                    artifact.stacks_tag, artifact.id
-                                )
+                            to_close.append((group.config.task_tag, artifact))
                         else:
                             self.dependency_graph.update_status(
                                 group.config.task_tag, TaskStatus.AVAILABLE
@@ -2169,11 +2230,15 @@ class Society:
                     self.library.add_reference(artifact.id, ref_id)
 
         # Coverage is read last, as in flat mode: a read that fails loses
-        # nothing Lean accepted.
-        for turn, artifact, rewriter in to_read:
-            generation_tokens += await self._read_coverage(
-                artifact, turn, generation, budget, rewriter
-            )
+        # nothing Lean accepted, and the tags still close on whatever was read.
+        try:
+            for turn, artifact, rewriter in to_read:
+                generation_tokens += await self._read_coverage(
+                    artifact, turn, generation, budget, rewriter
+                )
+        finally:
+            for tag, artifact in to_close:
+                self._close_or_partial(tag, artifact)
 
         # These were initialised to 0 and never incremented, so every
         # committee generation reported no reuse and no fresh work.
