@@ -290,9 +290,19 @@ PREAMBLE_TRACK_B = """/-
   SHARED KERNEL: build ON Mathlib, do not rebuild it.
 
   - Mathlib's fibred-category API is imported below. Extend it instead of
-    redefining it: `Functor.IsHomLift p f φ`, `Functor.IsCartesian p f φ`,
-    `Functor.IsStronglyCartesian p f φ`, `Functor.IsPreFibered p`,
-    `Functor.IsFibered p` and `Functor.Fiber p S`, all in `CategoryTheory`.
+    redefining it. It lives in namespace `CategoryTheory.Functor`, opened
+    below, so `IsCartesian p f φ` and `p.IsCartesian f φ` both work.
+    `FiberedCategory` in the import paths is a folder only: no namespace
+    or declaration has that name.
+  - For {𝒮 𝒳 : Type*} [Category 𝒮] [Category 𝒳] (p : 𝒳 ⥤ 𝒮), a morphism
+    f : R ⟶ S of 𝒮 and a morphism φ : a ⟶ b of 𝒳 (f below, φ above):
+      IsHomLift p f φ : Prop            -- φ lies over f; a class
+      IsCartesian p f φ : Prop          -- a class; it carries IsHomLift p f φ
+      IsStronglyCartesian p f φ : Prop  -- the same; this is Stacks 02XK
+      IsPreFibered p : Prop             -- a class
+      IsFibered p : Prop                -- a class; it extends IsPreFibered p
+      Fiber p S : Type _                -- the subtype {a : 𝒳 // p.obj a = S}
+    Use the classes as instance arguments, as in [IsFibered p].
   - A statement Mathlib already has is calibration only (N0) and must not
     be re-proved from scratch.
   - Import any other Mathlib module only by a path you are sure exists.
@@ -305,7 +315,7 @@ import Mathlib.CategoryTheory.FiberedCategory.Cartesian
 import Mathlib.CategoryTheory.FiberedCategory.Fibered
 import Mathlib.CategoryTheory.FiberedCategory.Fiber
 
-open CategoryTheory"""
+open CategoryTheory Functor"""
 
 DESCRIPTION_TRACK_B = (
     "Formalize the fibred-category layer of the shared kernel: categories over a "
