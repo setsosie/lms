@@ -1,0 +1,74 @@
+"""A goal names statements Mathlib provides and statements it withholds.
+
+The scheduler offers tasks ranked by how many others they unlock. In track B
+that put most groups on 02XK, which Mathlib has as
+`Functor.IsStronglyCartesian`, and 0040, which verified 0 times in 147
+attempts at seeds 5001-5006. A Mathlib tag starts done, so its dependents
+open. A withheld tag is never offered, and its dependents stay blocked.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from lms.dependency import DependencyGraph
+from lms.goals import Goal, StacksDefinition
+
+
+def _goal(**fields: object) -> Goal:
+    edges = {"A": [], "B": ["A"], "C": [], "D": ["C"]}
+    definitions = [
+        StacksDefinition(tag=t, section=str(i), name=t, content="c", requires=r)
+        for i, (t, r) in enumerate(edges.items(), start=1)
+    ]
+    return Goal(
+        name="g", description="d", source="s", definitions=definitions, **fields
+    )  # type: ignore[arg-type]
+
+
+def _offered(goal: Goal) -> list[str]:
+    return [n.tag for n in DependencyGraph.from_goal(goal).available_tasks()]
+
+
+def test_both_fields_survive_save_and_load(tmp_path: Path) -> None:
+    path = tmp_path / "goal.json"
+    _goal(mathlib_tags={"A": "Foo.bar"}, withheld_tags={"C": "never verifies"}).save(
+        path
+    )
+    goal = Goal.load(path)
+    assert goal.mathlib_tags == {"A": "Foo.bar"}
+    assert goal.withheld_tags == {"C": "never verifies"}
+
+
+def test_a_goal_without_them_offers_what_it_did() -> None:
+    goal = _goal()
+    assert (goal.mathlib_tags, goal.withheld_tags) == ({}, {})
+    assert sorted(_offered(goal)) == ["A", "C"]
+
+
+def test_a_mathlib_tag_starts_done_and_opens_its_dependents() -> None:
+    goal = _goal(mathlib_tags={"A": "Foo.bar"})
+    assert goal.mark_mathlib() == ["A"]
+    assert goal.definitions[0].formalized
+    assert goal.definitions[0].artifact_ids == ["mathlib"]
+    assert sorted(_offered(goal)) == ["B", "C"]
+
+
+def test_a_withheld_tag_is_never_offered_and_its_dependents_stay_blocked() -> None:
+    assert _offered(_goal(withheld_tags={"C": "never verifies"})) == ["A"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"mathlib_tags": {"Z": "Foo.bar"}},
+        {"withheld_tags": {"Z": "never verifies"}},
+        {"mathlib_tags": {"A": "Foo.bar"}, "withheld_tags": {"A": "never verifies"}},
+    ],
+    ids=["unknown-mathlib-tag", "unknown-withheld-tag", "named-in-both"],
+)
+def test_an_unknown_or_doubly_named_tag_is_refused(fields: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        _goal(**fields)
