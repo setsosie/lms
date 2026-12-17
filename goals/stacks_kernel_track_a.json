@@ -195,6 +195,6 @@
   ],
   "allowed_imports": null,
   "forbidden_imports": [],
-  "preamble": "/-\n  SHARED KERNEL: build ON Mathlib, do not rebuild it.\n\n  - Import Mathlib freely; prefer Mathlib.CategoryTheory.* as the substrate.\n  - Extend what exists (e.g. CategoryTheory.FiberedCategory.*) instead of\n    redefining it. A statement Mathlib already has is calibration only (N0)\n    and must not be re-proved from scratch.\n  - Cite the Stacks tag of the statement you formalize in a comment:\n    `-- Stacks Tag 02XM`.\n  - The compiled LMS corpus (LMS.Foundation) is importable and openable.\n-/",
+  "preamble": "/-\n  SHARED KERNEL: build ON Mathlib, do not rebuild it.\n\n  - Mathlib's homology API is imported below. Build on it instead of\n    redefining it: `HomologicalComplex`, `CategoryTheory.ShortComplex` and\n    bicomplexes (`HomologicalComplex\u2082`).\n  - A statement Mathlib already has is calibration only (N0) and must not\n    be re-proved from scratch.\n  - Import any other Mathlib module only by a path you are sure exists.\n  - Cite the Stacks tag of the statement you formalize: `-- Stacks Tag 02XM`.\n  - The compiled LMS corpus (LMS.Foundation) is importable and openable.\n-/\n\nimport Mathlib.Algebra.Homology.HomologicalComplex\nimport Mathlib.Algebra.Homology.ShortComplex.Homology\nimport Mathlib.Algebra.Homology.HomologicalBicomplex\n\nopen CategoryTheory",
   "seed": ""
 }

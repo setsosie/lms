@@ -9,7 +9,11 @@
 set -e
 
 # 1. The wildcard example is gone from the goals and the extractor
-! grep -q "FiberedCategory\.\*" goals/stacks_kernel_track_a.json goals/stacks_kernel_track_b.json scripts/goals/extract_stacks_goal.py
+# (`set -e` ignores a command negated with `!`, so the match has to exit by itself.)
+if grep -q "FiberedCategory\.\*" goals/stacks_kernel_track_a.json goals/stacks_kernel_track_b.json scripts/goals/extract_stacks_goal.py; then
+    echo "FAIL: FiberedCategory.* is still named"
+    exit 1
+fi
 
 # 2. Tests pass (the Lean-marked one skips without a Mathlib build)
 test -f tests/test_goal_preamble.py

@@ -18,6 +18,10 @@
 #### Context
 
 > Drafted 2026-12-12 from round `lms-26Q4-r01` (write-up: `docs/results/2026-12-12-lms-26Q4-r01.md`, PR #141). Before the freeze.
+>
+> Revised 2026-12-13 after the confirmation round `lms-26Q4-r02` read NOT FIXED (write-up: `docs/results/2026-12-13-lms-26Q4-r02-r04.md`, PR #147). Ghosts fell from 48% to 10% (bar 5%), and 2 of 180 artifacts verified. 42% of artifacts called a preamble declaration bare (`IsFibered`, unresolved under `open CategoryTheory`) or with its arguments in the wrong roles (`p.IsCartesian (p.map f)`). The user decided the fix stays in this card (#144): track B's preamble opens `CategoryTheory.Functor` and gives each declaration's signature, taken from the pinned Mathlib source (`fe3134f0`), and a second confirmation round follows.
+>
+> Read 2026-12-17: the second confirmation round, `lms-26Q4-r06` at `84dbd09e`, read **PREAMBLE FIXED, GAP REMAINS** (write-up: `docs/results/2026-12-17-lms-26Q4-r06.md`). Ghosts went to 0 of 180 and misuse to 5% (from 43%), and 3 of 180 verified (bar 2.1%; q5 at the same seeds 7 of 180). The third decision gate below applies. The user decided on 2026-12-17 to merge as it stands. The Outcome Demo is met on ghosts but not on the verified rate, and the remaining gap goes to separate cards, starting with the scheduler no longer offering 02XK and 0040.
 
 **Current State**:
 - Track A's and track B's goals carry the same preamble: `goals/stacks_kernel_track_b.json:424` and `goals/stacks_kernel_track_a.json:198`, generated from `PREAMBLE_KERNEL` in `scripts/goals/extract_stacks_goal.py:266-276`. It reads:
@@ -49,6 +53,7 @@ grep -n "header_context" lms/*.py
 - [ ] `PREAMBLE_KERNEL` and track B's description in `scripts/goals/extract_stacks_goal.py` match the JSON, so a regeneration doesn't bring the old text back.
 - [ ] `tests/test_goal_preamble.py::test_preamble_names_no_wildcard_module` passes. It runs everywhere and checks the JSON and the extractor constant.
 - [ ] `tests/test_goal_preamble.py::test_preamble_modules_resolve` (Lean-marked) passes on the box: every module the preamble imports resolves through `lms.lean.imports.ModuleResolver` at the pinned Mathlib.
+- [ ] Track B's preamble opens `CategoryTheory.Functor` and gives each declaration it names its signature (`IsCartesian p f φ : Prop`, with `f` in the base and `φ` above it). `tests/test_goal_preamble.py::test_track_b_preamble_signatures_elaborate` (Lean-marked) passes on the box: one use of each signature elaborates after the preamble at the pinned Mathlib.
 - [ ] A small round on the box (track B, carried, committee 3×3, 10 generations, 4 seeds) verifies at least near q5's rate (q5's arm c: 20 of 480 artifacts), and at most a few artifacts fail on a `FiberedCategory` path or name — accepted via Outcome Demo
 
 ---
