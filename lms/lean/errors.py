@@ -19,6 +19,10 @@ _TEMP_PATH = re.compile(r"^\S*verify-temp/[^\s/:]+\.lean:(?=\d+:\d+)", re.MULTIL
 # median 664 characters), short next to the failed code the prompt also shows.
 ERROR_LIMIT = 2000
 
+# The one-line hint Society._verify_admissible puts after Lean's own errors. It
+# names the fix, so a cut keeps it even when it drops errors above it.
+_NOTATION_HINT = re.compile(r"\nHint: [^\n]*\Z")
+
 
 def format_lean_error(error: str, limit: int = ERROR_LIMIT) -> str:
     """Return a verification error as an agent should see it.
@@ -26,12 +30,17 @@ def format_lean_error(error: str, limit: int = ERROR_LIMIT) -> str:
     The verify-temp path is stripped from the start of each line, leaving
     `line:col: error: ...`; every other line is kept as it is. A text longer
     than `limit` is cut at the last line boundary within it (mid-line only
-    when its first line alone is longer), and a last line says how many
-    characters were left out.
+    when the last boundary would keep less than half of it), and a line says
+    how many characters were left out. A trailing notation hint is kept after
+    that line, within `limit`.
     """
     text = _TEMP_PATH.sub("", error)
     if len(text) <= limit:
         return text
-    cut = text.rfind("\n", 0, limit + 1)
-    shown = text[:cut] if cut > 0 else text[:limit]
-    return f"{shown}\n... {len(text) - len(shown)} more characters not shown"
+    hint = _NOTATION_HINT.search(text)
+    tail = text[hint.start() :] if hint else ""
+    body = text[: hint.start()] if hint else text
+    room = max(limit - len(tail), limit // 2)
+    cut = body.rfind("\n", 0, room + 1)
+    shown = body[:cut] if cut >= room // 2 else body[:room]
+    return f"{shown}\n... {len(body) - len(shown)} more characters not shown{tail}"
