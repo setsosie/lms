@@ -152,8 +152,10 @@ class Goal:
     #: Marked formalized before generation 1, like `seeded_tags`, so their
     #: dependents open and no group spends attempts re-proving them.
     mathlib_tags: dict[str, str] = field(default_factory=dict)
-    #: Tags never offered to a group, each with the reason. Their dependents
-    #: stay blocked. For statements that use up attempts and never verify.
+    #: Tags the committee's scheduler never offers, each with the reason.
+    #: Their dependents stay blocked. For statements that use up attempts and
+    #: never verify. Flat and iterative agents read the goal's own prompt
+    #: context instead, which still lists them.
     withheld_tags: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

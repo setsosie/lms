@@ -58,9 +58,11 @@ loads.
 read from an `@[stacks]` attribute at the pin. The tag is marked formalized at
 run start with artifact id `"mathlib"`, the way `seeded_tags` are, so its
 dependents open and no group re-proves it. Like a seeded tag, it counts toward
-`progress()` without being earned. `withheld_tags` maps a tag to the reason it
-is never offered: the scheduler leaves it out of `available_tasks()`, and its
-dependents stay blocked. Track B gives 02XK (`Functor.IsStronglyCartesian`) and
+`progress()`, `status.json` and the `Progress:` line of every committee prompt
+without being earned. `withheld_tags` maps a tag to the reason it is never
+offered in committee mode: the scheduler leaves it out of `available_tasks()`,
+and its dependents stay blocked. Flat and iterative agents read the goal's
+prompt context, which still lists it. Track B gives 02XK (`Functor.IsStronglyCartesian`) and
 withholds 0040, which verified 0 times in 147 attempts at seeds 5001-5006. A
 tag in either map that the goal lacks, or in both, is refused when the goal is
 built.
