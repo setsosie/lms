@@ -451,9 +451,9 @@ class Society:
     def _mark_given_and_withheld(self, goal: Goal) -> None:
         """Mark the goal's Mathlib tags done and name the tags it withholds.
 
-        Both happen before generation 1 plans anything. A Mathlib tag counts
-        toward `progress()` like a seeded one and was not earned either. The
-        graph, if already built, is told too, so the tag's dependents open.
+        Both happen before generation 1 plans anything. A Mathlib tag is left
+        out of `progress()`, since the run can't earn it. The graph, if already
+        built, is told too, so the tag's dependents open.
         """
         given = goal.mark_mathlib()
         if given:

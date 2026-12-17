@@ -150,7 +150,8 @@ class Goal:
     seeded_tags: list[str] = field(default_factory=list)
     #: Tags Mathlib already provides, each with the declaration that does.
     #: Marked formalized before generation 1, like `seeded_tags`, so their
-    #: dependents open and no group spends attempts re-proving them.
+    #: dependents open and no group spends attempts re-proving them. Unlike a
+    #: seeded tag, no progress figure counts one: the run can't earn it.
     mathlib_tags: dict[str, str] = field(default_factory=dict)
     #: Tags the committee's scheduler never offers, each with the reason.
     #: Their dependents stay blocked. For statements that use up attempts and
@@ -193,8 +194,8 @@ class Goal:
     def mark_mathlib(self) -> list[str]:
         """Mark `mathlib_tags` formalized; return the tags actually marked.
 
-        Given, not earned, as `mark_seeded` is: the artifact id is `"mathlib"`,
-        and no artifact in the library backs it.
+        Given, not earned: the artifact id is `"mathlib"`, no artifact in the
+        library backs it, and `progress()` leaves it out.
         """
         marked = []
         for definition in self.definitions:
@@ -204,12 +205,21 @@ class Goal:
                 marked.append(definition.tag)
         return marked
 
+    def counted_definitions(self) -> list[StacksDefinition]:
+        """The statements a run's progress is counted over: all but Mathlib's.
+
+        A Mathlib tag is marked formalized so its dependents open, but the run
+        is never offered it and can't earn it, so it is in neither count.
+        Seeded tags stay in both (read a run's progress against `seeded_tags`).
+        """
+        return [d for d in self.definitions if d.tag not in self.mathlib_tags]
+
     def progress(self) -> float:
-        """Return progress as a fraction (0.0 to 1.0)."""
-        if not self.definitions:
+        """Return the share of `counted_definitions()` formalized, 0.0 to 1.0."""
+        counted = self.counted_definitions()
+        if not counted:
             return 0.0
-        formalized = sum(1 for d in self.definitions if d.formalized)
-        return formalized / len(self.definitions)
+        return sum(1 for d in counted if d.formalized) / len(counted)
 
     def validate_code(self, code: str) -> tuple[bool, str | None]:
         """Validate that code respects import restrictions.
