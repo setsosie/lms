@@ -336,9 +336,15 @@ DESCRIPTION_TRACK_B = (
 )
 
 # A statement Mathlib already has starts done, so its dependents open and no
-# group spends attempts re-proving it. Only from an `@[stacks]` attribute read
-# at the pin: 02XK is the only one in Mathlib's FiberedCategory folder.
-MATHLIB_TAGS_TRACK_B = {"02XK": "CategoryTheory.Functor.IsStronglyCartesian"}
+# group spends attempts re-proving it. 02XK is the only `@[stacks]` attribute
+# in Mathlib's FiberedCategory folder at the pin. 02XM has none, but Mathlib
+# proves its `IsFibered` (SGA 1's definition) equivalent to Stacks' both ways:
+# `IsFibered.isStronglyCartesian_of_isCartesian` and
+# `IsFibered.of_exists_isStronglyCartesian`.
+MATHLIB_TAGS_TRACK_B = {
+    "02XK": "CategoryTheory.Functor.IsStronglyCartesian",
+    "02XM": "CategoryTheory.Functor.IsFibered",
+}
 
 # Statements never offered to a group. Ranked by what they unlock, they took
 # most attempts and verified none.
