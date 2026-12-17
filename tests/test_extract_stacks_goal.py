@@ -1,6 +1,7 @@
 """Stacks goal extractor (scripts/goals/extract_stacks_goal.py): `\\ref` edges."""
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ ext = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ext)
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "stacks_project"
+REPO = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -64,3 +66,22 @@ def test_build_goal_keeps_only_earlier_in_track_edges(stacks, capsys):
     }
     dropped = [line for line in capsys.readouterr().out.splitlines() if "0A06" in line]
     assert dropped and "0A05" in dropped[0]
+
+
+def test_build_goal_writes_given_and_withheld_tags_only_when_named(stacks):
+    alpha = ext.extract_file("alpha.tex", 1)
+    picks = [([("0A02", False), ("0A03", False)], alpha)]
+    bare = ext.build_goal("n", "d", "s", picks, "pre")
+    assert "mathlib_tags" not in bare and "withheld_tags" not in bare
+    goal = ext.build_goal(
+        "n", "d", "s", picks, "pre",
+        mathlib_tags={"0A02": "Foo.bar"}, withheld_tags={"0A03": "never verifies"},
+    )
+    assert goal["mathlib_tags"] == {"0A02": "Foo.bar"}
+    assert goal["withheld_tags"] == {"0A03": "never verifies"}
+
+
+def test_the_extractor_writes_the_tags_track_b_carries():
+    track_b = json.loads((REPO / "goals" / "stacks_kernel_track_b.json").read_text())
+    assert ext.MATHLIB_TAGS_TRACK_B == track_b["mathlib_tags"]
+    assert ext.WITHHELD_TAGS_TRACK_B == track_b["withheld_tags"]
