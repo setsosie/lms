@@ -74,8 +74,13 @@ def test_build_goal_writes_given_and_withheld_tags_only_when_named(stacks):
     bare = ext.build_goal("n", "d", "s", picks, "pre")
     assert "mathlib_tags" not in bare and "withheld_tags" not in bare
     goal = ext.build_goal(
-        "n", "d", "s", picks, "pre",
-        mathlib_tags={"0A02": "Foo.bar"}, withheld_tags={"0A03": "never verifies"},
+        "n",
+        "d",
+        "s",
+        picks,
+        "pre",
+        mathlib_tags={"0A02": "Foo.bar"},
+        withheld_tags={"0A03": "never verifies"},
     )
     assert goal["mathlib_tags"] == {"0A02": "Foo.bar"}
     assert goal["withheld_tags"] == {"0A03": "never verifies"}
