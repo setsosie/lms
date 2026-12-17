@@ -60,6 +60,8 @@ grep -rn "@\[stacks" <mathlib>/Mathlib/CategoryTheory/FiberedCategory/  # 02XK o
 | `goals/stacks_kernel_track_b.json` | MODIFY | `mathlib_tags` (02XK) and `withheld_tags` (0040) |
 | `tests/test_goal_mathlib_tags.py` | CREATE | Goal fields, round-trip, load-time errors, the closed count |
 | `tests/test_dependency.py` | MODIFY | Withheld tags never offered; dependents of a Mathlib tag open |
+| `scripts/goals/extract_stacks_goal.py` | MODIFY | Added 2026-12-17 during green: `goals/README.md` says the kernel goals are regenerated from the extractor, never hand-edited, so the two fields are written there too |
+| `goals/README.md` | MODIFY | Added 2026-12-17: documents the two fields |
 
 ---
 

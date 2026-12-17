@@ -50,8 +50,20 @@ regenerate — do not hand-edit the JSON.
 
 `get_goal` falls back to this directory, so `--goal stacks-kernel-track-b`
 works with no code change. `Goal.load` restores the optional fields
-`allowed_imports`, `forbidden_imports`, `preamble`, `seed` and `seeded_tags`;
-a run-saved `goal.json` without them still loads.
+`allowed_imports`, `forbidden_imports`, `preamble`, `seed`, `seeded_tags`,
+`mathlib_tags` and `withheld_tags`; a run-saved `goal.json` without them still
+loads.
+
+`mathlib_tags` maps a tag to the Mathlib declaration that already provides it,
+read from an `@[stacks]` attribute at the pin. The tag is marked formalized at
+run start with artifact id `"mathlib"`, the way `seeded_tags` are, so its
+dependents open and no group re-proves it. Like a seeded tag, it counts toward
+`progress()` without being earned. `withheld_tags` maps a tag to the reason it
+is never offered: the scheduler leaves it out of `available_tasks()`, and its
+dependents stay blocked. Track B gives 02XK (`Functor.IsStronglyCartesian`) and
+withholds 0040, which verified 0 times in 147 attempts at seeds 5001-5006. A
+tag in either map that the goal lacks, or in both, is refused when the goal is
+built.
 
 `seed` picks the generation-0 foundation (`lms/seed/<name>.lean`). A file with
 no `seed` key gets the shipped default, a from-scratch `Category` class. Both
