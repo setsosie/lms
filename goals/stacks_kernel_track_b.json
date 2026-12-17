@@ -422,5 +422,11 @@
   "allowed_imports": null,
   "forbidden_imports": [],
   "preamble": "/-\n  SHARED KERNEL: build ON Mathlib, do not rebuild it.\n\n  - Mathlib's fibred-category API is imported below. Extend it instead of\n    redefining it. It lives in namespace `CategoryTheory.Functor`, opened\n    below, so `IsCartesian p f \u03c6` and `p.IsCartesian f \u03c6` both work.\n    `FiberedCategory` in the import paths is a folder only: no namespace\n    or declaration has that name.\n  - For {\ud835\udcae \ud835\udcb3 : Type*} [Category \ud835\udcae] [Category \ud835\udcb3] (p : \ud835\udcb3 \u2964 \ud835\udcae), a morphism\n    f : R \u27f6 S of \ud835\udcae and a morphism \u03c6 : a \u27f6 b of \ud835\udcb3 (f below, \u03c6 above):\n      IsHomLift p f \u03c6 : Prop            -- \u03c6 lies over f; a class\n      IsCartesian p f \u03c6 : Prop          -- a class; it carries IsHomLift p f \u03c6\n      IsStronglyCartesian p f \u03c6 : Prop  -- the same; this is Stacks 02XK\n      IsPreFibered p : Prop             -- a class\n      IsFibered p : Prop                -- a class; it extends IsPreFibered p\n      Fiber p S : Type _                -- the subtype {a : \ud835\udcb3 // p.obj a = S}\n    Use the classes as instance arguments, as in [IsFibered p].\n  - A statement Mathlib already has is calibration only (N0) and must not\n    be re-proved from scratch.\n  - Import any other Mathlib module only by a path you are sure exists.\n  - Cite the Stacks tag of the statement you formalize: `-- Stacks Tag 02XM`.\n  - The compiled LMS corpus (LMS.Foundation) is importable and openable.\n-/\n\nimport Mathlib.CategoryTheory.FiberedCategory.HomLift\nimport Mathlib.CategoryTheory.FiberedCategory.Cartesian\nimport Mathlib.CategoryTheory.FiberedCategory.Fibered\nimport Mathlib.CategoryTheory.FiberedCategory.Fiber\n\nopen CategoryTheory Functor",
-  "seed": ""
+  "seed": "",
+  "mathlib_tags": {
+    "02XK": "CategoryTheory.Functor.IsStronglyCartesian"
+  },
+  "withheld_tags": {
+    "0040": "0 verified in 147 attempts at seeds 5001-5006 (batch q5 and rounds lms-26Q4-r02 and -r06), 0 in 452 across batch q5"
+  }
 }

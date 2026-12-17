@@ -148,6 +148,30 @@ class Goal:
     #: so the planner allocates straight to unsolved work instead of asking an
     #: agent to redefine what the axiom layer already provides.
     seeded_tags: list[str] = field(default_factory=list)
+    #: Tags Mathlib already provides, each with the declaration that does.
+    #: Marked formalized before generation 1, like `seeded_tags`, so their
+    #: dependents open and no group spends attempts re-proving them.
+    mathlib_tags: dict[str, str] = field(default_factory=dict)
+    #: Tags never offered to a group, each with the reason. Their dependents
+    #: stay blocked. For statements that use up attempts and never verify.
+    withheld_tags: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a given or withheld tag the goal lacks, or one named as both.
+
+        Either would make the run quietly different from the file: a tag
+        that is not there is never marked or withheld, and a tag that is both
+        would start done and be withheld at once.
+        """
+        tags = {d.tag for d in self.definitions}
+        unknown = sorted((self.mathlib_tags.keys() | self.withheld_tags.keys()) - tags)
+        if unknown:
+            raise ValueError(f"goal {self.name!r} names tags it lacks: {unknown}")
+        both = sorted(self.mathlib_tags.keys() & self.withheld_tags.keys())
+        if both:
+            raise ValueError(
+                f"goal {self.name!r} names tags as both given by Mathlib and withheld: {both}"
+            )
 
     def mark_seeded(self) -> list[str]:
         """Mark `seeded_tags` formalized; return the tags actually marked.
@@ -161,6 +185,20 @@ class Goal:
             if definition.tag in self.seeded_tags and not definition.formalized:
                 definition.formalized = True
                 definition.artifact_ids.append("seed")
+                marked.append(definition.tag)
+        return marked
+
+    def mark_mathlib(self) -> list[str]:
+        """Mark `mathlib_tags` formalized; return the tags actually marked.
+
+        Given, not earned, as `mark_seeded` is: the artifact id is `"mathlib"`,
+        and no artifact in the library backs it.
+        """
+        marked = []
+        for definition in self.definitions:
+            if definition.tag in self.mathlib_tags and not definition.formalized:
+                definition.formalized = True
+                definition.artifact_ids.append("mathlib")
                 marked.append(definition.tag)
         return marked
 
@@ -314,6 +352,10 @@ class Goal:
             data["seed"] = self.seed
         if self.seeded_tags:
             data["seeded_tags"] = self.seeded_tags
+        if self.mathlib_tags:
+            data["mathlib_tags"] = self.mathlib_tags
+        if self.withheld_tags:
+            data["withheld_tags"] = self.withheld_tags
         atomic_write_text(path, json.dumps(data, indent=2))
 
     @classmethod
@@ -336,6 +378,8 @@ class Goal:
             preamble=data.get("preamble"),
             seed=data.get("seed"),
             seeded_tags=data.get("seeded_tags", []),
+            mathlib_tags=data.get("mathlib_tags", {}),
+            withheld_tags=data.get("withheld_tags", {}),
         )
 
 

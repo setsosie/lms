@@ -783,9 +783,13 @@ class TestDoneIsTerminal:
 class TestWithheldNode:
     """A withheld task stays unoffered through a checkpoint and a recalculation."""
 
-    def test_withheld_survives_save_load_and_is_not_offered(self, tmp_path: Path) -> None:
+    def test_withheld_survives_save_load_and_is_not_offered(
+        self, tmp_path: Path
+    ) -> None:
         graph = DependencyGraph()
-        graph.add_node(DependencyNode(tag="A", name="A", chapter=1, section="1", withheld=True))
+        graph.add_node(
+            DependencyNode(tag="A", name="A", chapter=1, section="1", withheld=True)
+        )
         graph.add_node(DependencyNode(tag="B", name="B", chapter=1, section="2"))
         graph._recalculate_availability()
         path = tmp_path / "graph.json"

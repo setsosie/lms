@@ -61,6 +61,7 @@ class DependencyNode:
     # If DONE, the artifact that solved it; if partly covered, the one to extend
     artifact_id: str | None = None
     partial_offers: int = 0  # Offers since an artifact last covered more
+    withheld: bool = False  # Never offered; the goal withholds it
 
     def priority_score(self) -> int:
         """Higher score = more things unlocked = higher priority."""
@@ -78,6 +79,7 @@ class DependencyNode:
             "status": self.status.value,
             "artifact_id": self.artifact_id,
             "partial_offers": self.partial_offers,
+            "withheld": self.withheld,
         }
 
     @classmethod
@@ -93,6 +95,7 @@ class DependencyNode:
             status=TaskStatus(data["status"]),
             artifact_id=data.get("artifact_id"),
             partial_offers=data.get("partial_offers", 0),
+            withheld=data.get("withheld", False),
         )
 
 
@@ -202,13 +205,20 @@ class DependencyGraph:
         """Return tasks that are ready to be worked on, sorted by priority.
 
         Partly covered tasks come first, until `PARTIAL_OFFER_CAP` offers have
-        passed without one being covered further.
+        passed without one being covered further. A withheld task is never
+        offered, so its dependents stay blocked.
         """
         offered = [
             n
             for n in self.nodes.values()
-            if n.status == TaskStatus.AVAILABLE
-            or (n.status == TaskStatus.PARTIAL and n.partial_offers < PARTIAL_OFFER_CAP)
+            if not n.withheld
+            and (
+                n.status == TaskStatus.AVAILABLE
+                or (
+                    n.status == TaskStatus.PARTIAL
+                    and n.partial_offers < PARTIAL_OFFER_CAP
+                )
+            )
         ]
         return sorted(
             offered,
@@ -288,6 +298,7 @@ class DependencyGraph:
                     if defn.artifact_ids
                     else None
                 ),
+                withheld=defn.tag in goal.withheld_tags,
             )
             graph.add_node(node)
 

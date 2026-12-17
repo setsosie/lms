@@ -13,8 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from lms.dependency import DependencyGraph
+from lms.config import ProviderConfig
+from lms.dependency import DependencyGraph, TaskStatus
 from lms.goals import Goal, StacksDefinition
+from lms.society import Society
+from tests.test_society import MockProvider, StubLeanVerifier
 
 
 def _goal(**fields: object) -> Goal:
@@ -72,3 +75,41 @@ def test_a_withheld_tag_is_never_offered_and_its_dependents_stay_blocked() -> No
 def test_an_unknown_or_doubly_named_tag_is_refused(fields: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         _goal(**fields)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seed", ["", "class Category (obj : Type u) where\n"])
+async def test_a_run_starts_with_mathlib_tags_given_and_says_what_it_withholds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], seed: str
+) -> None:
+    goal = _goal(mathlib_tags={"A": "Foo.bar"}, withheld_tags={"C": "never verifies"})
+    society = Society(
+        n_agents=1,
+        provider=MockProvider(ProviderConfig(api_key="k", model="m")),
+        verifier=StubLeanVerifier(),
+        goal=goal,
+        foundation_path=tmp_path / "Foundation.lean",
+        seed_source=seed,
+    )
+    society.dependency_graph = DependencyGraph.from_goal(goal)
+
+    await society.reset_foundation()
+
+    out = capsys.readouterr().out
+    assert "Tags given by Mathlib (not earned): A" in out
+    assert "Tags withheld, never offered: C (never verifies)" in out
+    assert society.dependency_graph.nodes["A"].status is TaskStatus.DONE
+    assert [n.tag for n in society.dependency_graph.available_tasks()] == ["B"]
+
+
+def test_track_b_gives_02xk_and_withholds_0040() -> None:
+    goal = Goal.load(
+        Path(__file__).resolve().parent.parent / "goals" / "stacks_kernel_track_b.json"
+    )
+    assert goal.mathlib_tags == {"02XK": "CategoryTheory.Functor.IsStronglyCartesian"}
+    assert set(goal.withheld_tags) == {"0040"}
+    goal.mark_mathlib()
+    graph = DependencyGraph.from_goal(goal)
+    offered = {n.tag for n in graph.available_tasks()}
+    assert not offered & {"02XK", "0040", "02XQ", "0041"}
+    assert "02XL" in offered, "02XK's dependent opens once Mathlib gives 02XK"
