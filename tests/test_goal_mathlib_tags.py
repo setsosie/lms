@@ -9,10 +9,12 @@ open. A withheld tag is never offered, and its dependents stay blocked.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
+from lms.arms import statement_outcomes
 from lms.config import ProviderConfig
 from lms.dependency import DependencyGraph, TaskStatus
 from lms.goals import Goal, StacksDefinition
@@ -100,6 +102,17 @@ async def test_a_run_starts_with_mathlib_tags_given_and_says_what_it_withholds(
     assert "Tags withheld, never offered: C (never verifies)" in out
     assert society.dependency_graph.nodes["A"].status is TaskStatus.DONE
     assert [n.tag for n in society.dependency_graph.available_tasks()] == ["B"]
+
+
+def test_a_mathlib_tag_is_not_counted_as_closed_by_the_run(tmp_path: Path) -> None:
+    goal = _goal(mathlib_tags={"A": "Foo.bar"})
+    goal.mark_mathlib()
+    run = tmp_path / "run"
+    run.mkdir()
+    goal.save(run / "goal.json")
+    verified_b = {"id": "b-1", "status": "verified_lean", "stacks_tag": "B"}
+    (run / "artifacts.json").write_text(json.dumps({"artifacts": [verified_b]}))
+    assert statement_outcomes(run) == {"tag:B": True}
 
 
 def test_track_b_gives_02xk_and_withholds_0040() -> None:
