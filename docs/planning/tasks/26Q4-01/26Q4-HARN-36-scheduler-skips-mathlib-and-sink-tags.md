@@ -42,11 +42,12 @@ grep -rn "@\[stacks" <mathlib>/Mathlib/CategoryTheory/FiberedCategory/  # 02XK o
 - [ ] A goal can name **withheld tags**, each with a reason (`"withheld_tags": {"0040": "..."}`). A withheld tag is never in `available_tasks()`, so neither the planning panel nor the default assignments are offered it. Its dependents stay blocked. The run prints the withheld tags at start.
 - [ ] Both fields round-trip through `Goal.save()` / `Goal.load()`, default to empty, and leave goals without them unchanged. A withheld node keeps its status through `DependencyGraph.save()` / `load()`, so a resumed run doesn't offer it.
 - [ ] A tag named in either field that the goal doesn't contain, or a tag named in both, raises `ValueError` when the `Goal` is built, like a dependency cycle does.
-- [ ] Track B's goal (`goals/stacks_kernel_track_b.json`) names 02XK as provided by Mathlib and withholds 0040. At the start of a run, 02XL, 03WQ and the other dependents of 02XK open only as their other prerequisites allow, and 0040, 02XQ and 0041 are never offered.
+- [ ] Track B's goal (`goals/stacks_kernel_track_b.json`) names 02XK as provided by Mathlib and withholds 0040. (Added 2026-12-17: it names 02XM too, Mathlib's `Functor.IsFibered`, which has no `@[stacks]` attribute but is proved equivalent to Stacks' definition both ways, `IsFibered.isStronglyCartesian_of_isCartesian` and `IsFibered.of_exists_isStronglyCartesian`; 02XR opens.) At the start of a run, 02XL, 03WQ and the other dependents of 02XK open only as their other prerequisites allow, and 0040, 02XQ and 0041 are never offered.
 - [ ] A Mathlib-provided tag isn't counted as closed by the run. `lms.arms.statement_outcomes` reads verified artifacts, not the goal's `formalized` flag, so a tag whose only artifact id is `"mathlib"` doesn't appear (`tests/test_goal_mathlib_tags.py`).
+- [ ] Added 2026-12-17, the user's choice at the first Decision Gate: **excluded**. No progress figure counts a Mathlib tag, in numerator or denominator: `Goal.progress()` and `status.json` count over `Goal.counted_definitions()`, and the end-of-run line, `metadata.json` and every prompt's `Progress:` line read `progress()`. Seeded tags still count. `DependencyGraph.progress()` and `progress_summary()` are unchanged; nothing in a run calls them (`tests/test_goal_mathlib_tags.py`).
 - [ ] `tests/test_goal_mathlib_tags.py` and the new cases in `tests/test_dependency.py` pass: `uv run pytest tests/test_goal_mathlib_tags.py tests/test_dependency.py -v`
 - [ ] `uv run ruff check lms/ tests/` and `uv run mypy lms/` are clean.
-- [ ] A round on the box at the PR's head (arm c, track B carried, committee 3×3, 10 generations, seeds 5001–5006, against r06) shows 0 attempts on 02XK and 0040, attempts spread over more statements, and a verified count read against r06's 3 of 180 — accepted via Outcome Demo
+- [ ] A round on the box at the PR's head (arm c, track B carried, committee 3×3, 10 generations, seeds 5001–5006, against r06) shows 0 attempts on 02XK, 02XM and 0040, attempts spread over more statements, and accepted artifacts on the other statements read against r06's and q5's at the same seeds (1 each; revised 2026-12-17, as most of q5's were 02XK) — accepted via Outcome Demo
 
 ---
 
@@ -54,10 +55,11 @@ grep -rn "@\[stacks" <mathlib>/Mathlib/CategoryTheory/FiberedCategory/  # 02XK o
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `lms/goals.py` | MODIFY | `mathlib_tags`, `withheld_tags`: fields, `mark_mathlib()`, the checks, `save`/`load` |
+| `lms/goals.py` | MODIFY | `mathlib_tags`, `withheld_tags`: fields, `mark_mathlib()`, the checks, `save`/`load`; `counted_definitions()` and `progress()` over it (added 2026-12-17) |
+| `lms/run.py` | MODIFY | `status.json`'s goal counts over `counted_definitions()` (added 2026-12-17) |
 | `lms/dependency.py` | MODIFY | `from_goal` carries withheld tags; `available_tasks()` never offers them |
 | `lms/society.py` | MODIFY | Call `mark_mathlib()` beside `mark_seeded()` at run start; print both lists |
-| `goals/stacks_kernel_track_b.json` | MODIFY | `mathlib_tags` (02XK) and `withheld_tags` (0040) |
+| `goals/stacks_kernel_track_b.json` | MODIFY | `mathlib_tags` (02XK, 02XM) and `withheld_tags` (0040) |
 | `tests/test_goal_mathlib_tags.py` | CREATE | Goal fields, round-trip, load-time errors, the closed count |
 | `tests/test_dependency.py` | MODIFY | Withheld tags never offered; dependents of a Mathlib tag open |
 | `scripts/goals/extract_stacks_goal.py` | MODIFY | Added 2026-12-17 during green: `goals/README.md` says the kernel goals are regenerated from the extractor, never hand-edited, so the two fields are written there too |
@@ -103,7 +105,7 @@ See `scripts/verify/26Q4-01/verify_26Q4-HARN-36.sh`.
 
 **Where**: the 4× H100 box, through a round runbook (`/rounds new lms`). Claude builds it; the user runs it.
 **Run**: the round's `RUN_THIS.txt`: arm c, track B carried, 6 seeds (5001–5006) on MTP at the PR's head, then `read.py` on the laptop after the pull, beside r06's runs.
-**Expect**: no artifact for 02XK or 0040; each run prints "given by Mathlib" with 02XK, and the withheld list with 0040, at start; attempts spread past 02XN, and 02XL, 02XO or 03WQ attempted in some runs; verified and accepted per run read against r06 (3 of 180, 0.50 a run).
+**Expect**: no artifact for 02XK, 02XM or 0040; each run prints "given by Mathlib" with 02XK and 02XM, and the withheld list with 0040, at start; attempts spread past 02XN, and 02XL, 02XO, 02XR or 03WQ attempted in some runs; accepted artifacts on statements other than 02XK, 02XM and 0040 read against r06 and q5 at the same seeds (1 each). The round's `read.py` fixes the verdict.
 
 ---
 
