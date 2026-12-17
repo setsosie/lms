@@ -39,6 +39,7 @@ grep -n "verify-temp" lms/lean/project.py
 
 - [ ] One formatter, `lms.lean.errors.format_lean_error`, turns a verification error into what an agent is shown. It strips the verify-temp path from the start of each error line and keeps `line:col: error…`. It leaves every other line as it is.
 - [ ] It shows an error of up to about 2,000 characters whole. A longer one is cut at a line boundary, and a last line says how many characters were not shown.
+- [ ] Added 2026-12-17, held from `lms-26Q4-r04`'s read: a cut keeps the scoped-notation `Hint:` line that `Society._verify_admissible` appends at the end, and a cut that would keep less than half the limit at a line boundary (a short first line, then one very long line) cuts mid-line at the limit instead (`tests/test_lean_error_format.py`).
 - [ ] The repair prompt (`lms/working_group.py`) and the iterative agent's two feedback messages (`lms/agent.py`) use it in place of `error[:500]`.
 - [ ] `verification_error` as stored on an artifact is unchanged.
 - [ ] `tests/test_lean_error_format.py` passes. It checks the formatter on real-shaped errors, and that the repair prompt and both feedback messages show the second of two errors that starts past character 500.
