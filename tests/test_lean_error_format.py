@@ -12,6 +12,7 @@ from lms.agent import Agent
 from lms.artifacts import ArtifactLibrary
 from lms.config import ProviderConfig
 from lms.lean.errors import format_lean_error
+from lms.lean.imports import scoped_notation_hint
 from lms.lean.interface import VerificationResult
 from lms.working_group import Role, WorkingGroup, WorkingGroupConfig
 from tests.test_accounting import ARTIFACT_RESPONSE
@@ -75,6 +76,24 @@ def test_a_long_error_is_cut_at_a_line_boundary_and_says_so():
     stripped = [line.replace(f"{TEMP}:", "") for line in lines]
     assert body == stripped[: len(body)]
     assert 1500 < len("\n".join(body)) <= 2000
+    assert "more characters not shown" in note
+
+
+def test_a_long_error_keeps_the_notation_hint_at_its_end():
+    hint = scoped_notation_hint("def f := a ≫ b")
+    assert hint is not None
+    lines = [f"{TEMP}:{n}:1: error: " + "x" * 60 for n in range(1, 101)]
+    shown = format_lean_error("\n".join(lines) + "\n" + hint)
+    *body, note, last = shown.splitlines()
+    assert last == hint
+    assert "more characters not shown" in note
+    assert len("\n".join(body)) + len(hint) <= 2000
+
+
+def test_a_short_first_line_then_one_long_line_still_shows_most_of_the_cap():
+    shown = format_lean_error("error: short\n" + "y" * 5000)
+    body, note = shown.rsplit("\n", 1)
+    assert len(body) == 2000
     assert "more characters not shown" in note
 
 
