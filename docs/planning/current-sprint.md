@@ -43,9 +43,9 @@ This sprint commits 2 over one week. More is carded from R1's read.
 
 | Metric | Value |
 |--------|-------|
-| Committed points | 2 (`26Q4-HARN-34`) |
-| Delivered | 0 of 2 |
-| Candidates | 6 levers below, not yet carded or pointed |
+| Committed points | 7: 2 at the start (`26Q4-HARN-34`), 5 added 2026-12-17 (`-35` 2, `-36` 2, `-37` 1) |
+| Delivered | 2 of 7 (`-34`, #144) |
+| Candidates | 6 levers below; 2 carded (`-35`, `-36`), none pointed otherwise |
 | Server runs | R1 (`-34`'s confirmation round), R2 (the levers round); neither built yet |
 | Human read | D4 queue, 37 + 10 statements, unpointed (carried) |
 | Window | 2026-12-12 → 2026-12-19 |
@@ -78,7 +78,10 @@ show what each accepted result costs.
 
 | Task | Points | Priority | Epic | Status | PR / Branch | Notes |
 |------|--------|----------|------|--------|-------------|-------|
-| 26Q4-HARN-34: The goal preamble names modules and declarations that exist | 2 | HIGH | HARN | 🔲 PENDING | — | From `lms-26Q4-r01`. Track A/B's example `CategoryTheory.FiberedCategory.*` gets read as a module and a namespace that don't exist: 46% of failures. First in the sprint; R1 confirms it |
+| 26Q4-HARN-34: The goal preamble names modules and declarations that exist | 2 | HIGH | HARN | ✅ COMPLETE | #144 | From `lms-26Q4-r01`. Track A/B's example `CategoryTheory.FiberedCategory.*` gets read as a module and a namespace that don't exist: 46% of failures. Merged 2026-12-17 (`fa5fed0`); `lms-26Q4-r06` read PREAMBLE FIXED, GAP REMAINS (#148) |
+| 26Q4-HARN-35: A repair sees the whole Lean error, without the temp-file path | 2 | HIGH | HARN | 🔄 IN PROGRESS | #146 (draft) | `lms-26Q4-r04` read NO DIFFERENCE SHOWN (rescue 3 of 168 against r02's 2 of 166). Rebased onto main 2026-12-17 with the two fixes held for that read; needs its gate |
+| 26Q4-HARN-36: The scheduler stops offering 02XK, which Mathlib has, and 0040, which never verifies | 2 | HIGH | HARN | 🔄 IN PROGRESS | #150 | Gives 02XK and 02XM (in Mathlib) and withholds 0040; Mathlib's statements are left out of every progress figure (the user's call, 2026-12-17). Full gate GO at `9266e101`. Merges after its Outcome Demo, `lms-26Q4-r07`, is read |
+| 26Q4-HARN-37: Tighten the goal's given and withheld tags after HARN-36's review | 1 | LOW | HARN | 🔄 IN PROGRESS | `26Q4-HARN-37-tighten-goal-given-withheld-tags` | The 9 non-blocking findings of `-36`'s gate. Stacked on #150; red tests committed |
 
 ## Candidates: levers on the accepted count
 
@@ -87,11 +90,11 @@ ones R1's failure table still supports. None is pointed.
 
 | Lever | Evidence | Status |
 |-------|----------|--------|
-| Repair sees the whole Lean error, without the temp-file path prefix | Repair passes `error[:500]` (`lms/working_group.py:418`); each Lean error line starts with a ~60-character `$HOME/code/lms-box…/verify-temp/…lean` path | 🔲 not carded |
+| Repair sees the whole Lean error, without the temp-file path prefix | Repair passes `error[:500]` (`lms/working_group.py:418`); each Lean error line starts with a ~60-character `$HOME/code/lms-box…/verify-temp/…lean` path | ✅ carded as `26Q4-HARN-35` |
 | Measure the repair budget, then raise it | `max_repair_attempts = 2` (`lms/society.py:311`); q5 spent 2,770 repair turns on 1,440 artifacts, so nearly every artifact used both | 🔲 not carded |
 | Groups get the real module names for their goal's area | Modules that don't exist were the first failure in 21–24% of q5's artifacts and 51% of r01's; #122 only names the nearest after the fact | 🔲 not carded |
 | Working groups are told their prerequisites' Lean declarations | Agreed in principle 2026-12-02; `DependencyGraph.to_prompt_context` exists and nothing calls it | 🔲 not carded |
-| The scheduler stops offering tags that never verify | q5: 0040 failed 452 times with 0 verified; 63% of attempts went to 0040 and 02XN | 🔲 not carded |
+| The scheduler stops offering tags that never verify | q5: 0040 failed 452 times with 0 verified; 63% of attempts went to 0040 and 02XN | ✅ carded as `26Q4-HARN-36`, for 0040 by name; a general rule is not carded |
 | Explain the gap `-34` doesn't cover | Leaving out missing-module, `FiberedCategory` and REJECT failures leaves 126 r01 arm c artifacts, of which about 7 would have verified at q5's rate; 0 did | 🔲 read R1 first |
 
 ## Server runs
@@ -157,6 +160,15 @@ the planning tooling). Cards for this sprint live under
 
 ## Sync Log
 
+- **2026-12-17** — `-34` merged (#144, `fa5fed0`) after `lms-26Q4-r06` read PREAMBLE FIXED,
+  GAP REMAINS (#148). Three cards added: `-35` (#146, draft; `lms-26Q4-r04` read NO
+  DIFFERENCE SHOWN), `-36` (#150; full gate GO; the user chose to leave Mathlib's statements
+  out of every progress figure, and 02XM joins 02XK) and `-37` (its gate's follow-ups).
+  Excluding statements Mathlib has, q5's arm c and r06 each kept 1 artifact at seeds
+  5001–5006, so the accepted gap at matched seeds was all Mathlib statements. Rounds
+  `lms-26Q4-r07` (`-36`'s Outcome Demo) and `-r08` (a hint replay on stale Lean names)
+  are built and wait for the box. The Server runs table above still names R1 and R2: the
+  rounds ran as `lms-26Q4-r02` to `-r06` instead.
 - **2026-12-12** — Sprint 6 closed early at 7/7 pts (`-32`, `-33`, `-20`), not decided and
   not frozen, archived to `archive/sprint-06-26Q4-01.md`. Round
   `lms-26Q4-r01` showed the harness verifying 1 of 1,056 artifacts (#141). On
@@ -167,4 +179,4 @@ the planning tooling). Cards for this sprint live under
 
 ---
 
-*Last Updated: 2026-12-12*
+*Last Updated: 2026-12-17*
