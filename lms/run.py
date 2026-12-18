@@ -49,8 +49,11 @@ def goal_progress_lines(goal: Goal) -> list[str]:
     """The end-of-run listing: the progress figure, then one line a statement.
 
     A Mathlib tag is marked `[MATHLIB]`, not `[DONE]`: `progress()` leaves it
-    out, so a listing that called it done would disagree with the figure.
+    out, so a listing that called it done would disagree with the figure. The
+    other marks are padded to its width only when the goal has Mathlib tags,
+    so other goals list as before.
     """
+    width = len("[MATHLIB]") if goal.mathlib_tags else len("[DONE]")
     lines = [f"Progress: {goal.progress():.0%}"]
     for defn in goal.definitions:
         if defn.tag in goal.mathlib_tags:
@@ -59,7 +62,7 @@ def goal_progress_lines(goal: Goal) -> list[str]:
             status = "[DONE]" if defn.formalized else "[    ]"
         milestone = "MILESTONE: " if "MILESTONE" in defn.name else ""
         name = defn.name.split(":")[-1].strip()[:40]
-        lines.append(f"  {status} {milestone}{defn.tag}: {name}")
+        lines.append(f"  {status:<{width}} {milestone}{defn.tag}: {name}")
     return lines
 
 
