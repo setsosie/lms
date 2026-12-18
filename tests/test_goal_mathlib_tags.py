@@ -179,6 +179,19 @@ def test_a_tag_map_that_is_not_an_object_is_refused(
         Goal.load(path)
 
 
+@pytest.mark.parametrize("bad", [None, "A", {"A": "Foo.bar"}])
+def test_a_seeded_list_that_is_not_a_list_is_refused(
+    tmp_path: Path, bad: object
+) -> None:
+    path = tmp_path / "goal.json"
+    _goal().save(path)
+    data = json.loads(path.read_text())
+    data["seeded_tags"] = bad
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="seeded_tags"):
+        Goal.load(path)
+
+
 def test_the_end_of_run_listing_marks_mathlib_tags() -> None:
     goal = _goal(mathlib_tags={"A": "Foo.bar"})
     goal.mark_mathlib()
@@ -187,7 +200,13 @@ def test_the_end_of_run_listing_marks_mathlib_tags() -> None:
     assert lines[0] == "Progress: 33%"
     assert lines[1:] == [
         "  [MATHLIB] A: A",
-        "  [DONE] B: B",
-        "  [    ] C: C",
-        "  [    ] D: D",
+        "  [DONE]    B: B",
+        "  [    ]    C: C",
+        "  [    ]    D: D",
     ]
+
+
+def test_the_listing_of_a_goal_without_mathlib_tags_keeps_its_columns() -> None:
+    goal = _goal()
+    goal.mark_formalized("B", "b-1")
+    assert goal_progress_lines(goal)[1:3] == ["  [    ] A: A", "  [DONE] B: B"]
