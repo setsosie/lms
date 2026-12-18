@@ -123,7 +123,7 @@ ones R1's failure table still supports. None is pointed.
 
 | Choice | Owner | Status | Notes |
 |--------|-------|--------|-------|
-| The sprint's target for accepted per run | user | 🔲 PENDING | Floor: q5's 1.25 per run (20 in 16). Suggested bar: R2 beats R1 at the same seeds |
+| The sprint's target for accepted per run | user | ✅ floor restated 2026-12-17 | Floor: q5's arm c at 0.31 a run over seeds 5001–5016, and 0.17 at 5001–5006, with Mathlib's statements (02XK, 02XM) left out. The old 1.25 counted them. Suggested bar: a round beats r06 at the same seeds |
 | Serve this sprint's rounds with MTP | user | ✅ in use | Every round from `lms-26Q4-r02` to `-r08` serves with MTP (`lms-26Q4-r01`: ×2.18 the output speed, closures unchanged). Whether it is Phase C's default stays open |
 | Thinking cap | — | ✅ KEEP 32K | `lms-26Q4-r01`'s call under the fixed rule (87% of tokens). Ask again only once closures are not rare |
 | Track B: 026E before 026D | Claude, once the Stacks clone is here | 🔲 PENDING | Carried. It changes the goal file `-34` edits; land it separately |
@@ -178,6 +178,12 @@ the planning tooling). Cards for this sprint live under
   Server runs (`lms-26Q4-r02` to `-r08` in place of R1 and R2), MTP (in use in every
   round), the Definition of Done's status, and the break. Sprint 8 starts 2027-01-04
   (the user, 2026-12-17); no sprint runs 2026-12-20 → 2027-01-03.
+  The user also decided, for the sprint write-up: the floor is restated as q5's 0.31 a run (0.17 at
+  seeds 5001–5006); 0040 is left out of the statements that count, so 37 of 40 count (the code's
+  `counted_definitions` still counts it, 38); cost per accepted result keeps every token, including
+  those spent on Mathlib's statements; and the stale-Lean census may stay cited at its round-folder
+  path for now. `-35` (#146): fix the cut note's count and wording, re-gate, then merge on r04's
+  read, with the first track B round on main in Sprint 8 as the check of the merged version.
 - **2026-12-17** — `-34` merged (#144, `fa5fed0`) after `lms-26Q4-r06` read PREAMBLE FIXED,
   GAP REMAINS (#148). Three cards added: `-35` (#146, draft; `lms-26Q4-r04` read NO
   DIFFERENCE SHOWN), `-36` (#150; full gate GO; the user chose to leave Mathlib's statements
