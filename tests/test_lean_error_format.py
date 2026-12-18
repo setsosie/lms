@@ -6,6 +6,8 @@ and retry prompts cut the whole text at 500 characters. Most failures carry
 more than one error, so an agent often saw only part of the first.
 """
 
+import re
+
 import pytest
 
 from lms.agent import Agent
@@ -150,3 +152,16 @@ async def test_the_retry_and_last_attempt_feedback_show_the_second_error(max_att
     feedback = provider.last_messages[1]
     assert "25:88: error(lean.synthInstanceFailed)" in feedback
     assert "verify-temp" not in feedback
+
+
+def test_the_note_counts_exactly_the_characters_left_out():
+    error = "\n".join(f"{i}:1: error: " + "x" * 80 for i in range(1, 60))
+    shown, note = format_lean_error(error).rsplit("\n", 1)
+    hidden = int(re.search(r"(\d+) more character", note).group(1))
+    assert error.startswith(shown + "\n")
+    assert len(shown) + 1 + hidden == len(error)
+
+
+def test_one_character_left_out_is_named_in_the_singular():
+    note = format_lean_error("x" * 21, limit=20).rsplit("\n", 1)[1]
+    assert note == "... 1 more character not shown"
