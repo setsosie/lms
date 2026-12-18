@@ -44,7 +44,7 @@ This sprint commits 2 over one week. More is carded from R1's read.
 | Metric | Value |
 |--------|-------|
 | Committed points | 7: 2 at the start (`26Q4-HARN-34`), 5 added 2026-12-17 (`-35` 2, `-36` 2, `-37` 1) |
-| Delivered | 2 of 7 (`-34`, #144) |
+| Delivered | 4 of 7 (`-34`, #144; `-36`, #150) |
 | Candidates | 6 levers below; 2 carded (`-35`, `-36`), none pointed otherwise |
 | Server runs | R1 (`-34`'s confirmation round), R2 (the levers round); neither built yet |
 | Human read | D4 queue, 37 + 10 statements, unpointed (carried) |
@@ -80,8 +80,8 @@ show what each accepted result costs.
 |------|--------|----------|------|--------|-------------|-------|
 | 26Q4-HARN-34: The goal preamble names modules and declarations that exist | 2 | HIGH | HARN | ✅ COMPLETE | #144 | From `lms-26Q4-r01`. Track A/B's example `CategoryTheory.FiberedCategory.*` gets read as a module and a namespace that don't exist: 46% of failures. Merged 2026-12-17 (`fa5fed0`); `lms-26Q4-r06` read PREAMBLE FIXED, GAP REMAINS (#148) |
 | 26Q4-HARN-35: A repair sees the whole Lean error, without the temp-file path | 2 | HIGH | HARN | 🔄 IN PROGRESS | #146 (draft) | `lms-26Q4-r04` read NO DIFFERENCE SHOWN (rescue 3 of 168 against r02's 2 of 166). Rebased onto main 2026-12-17 with the two fixes held for that read; needs its gate |
-| 26Q4-HARN-36: The scheduler stops offering 02XK, which Mathlib has, and 0040, which never verifies | 2 | HIGH | HARN | 🔄 IN PROGRESS | #150 | Gives 02XK and 02XM (in Mathlib) and withholds 0040; Mathlib's statements are left out of every progress figure (the user's call, 2026-12-17). Full gate GO at `9266e101`. Merges after its Outcome Demo, `lms-26Q4-r07`, is read |
-| 26Q4-HARN-37: Tighten the goal's given and withheld tags after HARN-36's review | 1 | LOW | HARN | 🔄 IN PROGRESS | `26Q4-HARN-37-tighten-goal-given-withheld-tags` | The 9 non-blocking findings of `-36`'s gate. Stacked on #150; red tests committed |
+| 26Q4-HARN-36: The scheduler stops offering 02XK, which Mathlib has, and 0040, which never verifies | 2 | HIGH | HARN | ✅ COMPLETE | #150 | Gives 02XK and 02XM (in Mathlib) and withholds 0040; Mathlib's statements are left out of every progress figure (the user's call, 2026-12-17). Full gate GO at `9266e101`; merged 2026-12-18 (`5bc3834`). Its Outcome Demo, `lms-26Q4-r07`, is still to run, pinned at the merge |
+| 26Q4-HARN-37: Tighten the goal's given and withheld tags after HARN-36's review | 1 | LOW | HARN | 🔄 IN PROGRESS | #153 | The 9 non-blocking findings of `-36`'s gate. Rebased onto main after #150 merged; in its gate |
 
 ## Candidates: levers on the accepted count
 
@@ -163,7 +163,8 @@ the planning tooling). Cards for this sprint live under
 - **2026-12-17** — `-34` merged (#144, `fa5fed0`) after `lms-26Q4-r06` read PREAMBLE FIXED,
   GAP REMAINS (#148). Three cards added: `-35` (#146, draft; `lms-26Q4-r04` read NO
   DIFFERENCE SHOWN), `-36` (#150; full gate GO; the user chose to leave Mathlib's statements
-  out of every progress figure, and 02XM joins 02XK) and `-37` (its gate's follow-ups).
+  out of every progress figure, and 02XM joins 02XK; merged 2026-12-18, `5bc3834`) and
+  `-37` (#153, its gate's follow-ups).
   Excluding statements Mathlib has, q5's arm c and r06 each kept 1 artifact at seeds
   5001–5006, so the accepted gap at matched seeds was all Mathlib statements. Rounds
   `lms-26Q4-r07` (`-36`'s Outcome Demo) and `-r08` (a hint replay on stale Lean names)
