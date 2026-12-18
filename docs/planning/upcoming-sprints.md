@@ -47,7 +47,7 @@ next-sprint pre-lock. Generated 2026-06-18.
 | 5 | Make the slice decision, and freeze the harness | 2026-11-16 → 2026-11-27 | B → C | 27 | 20 | ✅ Complete (74%, not decided, not frozen) |
 | 6 | Decide the slice, and freeze the harness | 2026-12-08 → 2026-12-12 | B → C | 7 | 7 | ✅ Complete (100%, not decided, not frozen; closed early on a regression) |
 | 7 | Raise how many results the harness accepts | 2026-12-12 → 2026-12-19 | B | 2 | — | 🔄 Active |
-| 8 | Gate B + the calibration run | TBD | C | TBD | — | 🔲 Pre-locked |
+| 8 | Gate B + the calibration run | 2027-01-04 → TBD | C | TBD | — | 🔲 Pre-locked |
 | 9 | Human D4 review | TBD | D | TBD | — | 🔲 Planned |
 | 10 | Verdict | TBD | E | TBD | — | 🔲 Planned |
 | 11 | Probe set, baseline, washout probe | TBD | After E | 10 | — | 🔲 Proposed |
@@ -184,7 +184,7 @@ INFRA-01 ─→ ANT shakedown ─→ Shared kernel (spectral seq) ─→ ART+CNF
 - **Not the constraint:** money. **The constraints are wall-clock throughput, the
   reuse phase-transition, and local-model capability** (escape hatch absorbs the last).
 
-## Pre-locked Sprint 8 — Gate B + Phase C (dates TBD)
+## Pre-locked Sprint 8 — Gate B + Phase C (starts 2027-01-04)
 
 > **Re-labelled at the Sprint 6 close (2026-12-12).** Sprint 7 became the
 > accepted-results sprint, so this moved from 7 to 8. `26Q4-HARN-32`, `-33` and
