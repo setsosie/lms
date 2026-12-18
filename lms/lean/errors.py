@@ -32,7 +32,8 @@ def format_lean_error(error: str, limit: int = ERROR_LIMIT) -> str:
     than `limit` is cut at the last line boundary within it (mid-line only
     when the last boundary would keep less than half of it), and a line says
     how many characters were left out. A trailing notation hint is kept after
-    that line, within `limit`.
+    that line. The text shown and the hint fit in `limit` together, unless the
+    hint is longer than half of it; the note adds about 35 characters.
     """
     text = _TEMP_PATH.sub("", error)
     if len(text) <= limit:
@@ -43,4 +44,8 @@ def format_lean_error(error: str, limit: int = ERROR_LIMIT) -> str:
     room = max(limit - len(tail), limit // 2)
     cut = body.rfind("\n", 0, room + 1)
     shown = body[:cut] if cut >= room // 2 else body[:room]
-    return f"{shown}\n... {len(body) - len(shown)} more characters not shown{tail}"
+    # A cut at a line boundary drops that newline; the note's own line break
+    # stands in for it, so it is not counted as left out.
+    hidden = len(body) - len(shown) - int(body[len(shown) :].startswith("\n"))
+    noun = "character" if hidden == 1 else "characters"
+    return f"{shown}\n... {hidden} more {noun} not shown{tail}"
