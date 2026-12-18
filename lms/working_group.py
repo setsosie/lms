@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from lms.accounting import AttemptRecord, statement_key
 from lms.agent import BudgetStop, TokenBudget, _block_text, parse_artifact_blocks
+from lms.lean.errors import format_lean_error
 from lms.prompts import get_prompt
 from lms.providers.base import Message
 from lms.traces import open_conversation
@@ -415,7 +416,7 @@ The artifact you compiled FAILED Lean verification.
 
 ### Verifier error
 ```
-{error[:500]}
+{format_lean_error(error)}
 ```
 
 Analyze the error and revise the code. Reply with the corrected artifact in
