@@ -45,6 +45,24 @@ _MOCK_VERIFIER_BANNER = """
 """
 
 
+def goal_progress_lines(goal: Goal) -> list[str]:
+    """The end-of-run listing: the progress figure, then one line a statement.
+
+    A Mathlib tag is marked `[MATHLIB]`, not `[DONE]`: `progress()` leaves it
+    out, so a listing that called it done would disagree with the figure.
+    """
+    lines = [f"Progress: {goal.progress():.0%}"]
+    for defn in goal.definitions:
+        if defn.tag in goal.mathlib_tags:
+            status = "[MATHLIB]"
+        else:
+            status = "[DONE]" if defn.formalized else "[    ]"
+        milestone = "MILESTONE: " if "MILESTONE" in defn.name else ""
+        name = defn.name.split(":")[-1].strip()[:40]
+        lines.append(f"  {status} {milestone}{defn.tag}: {name}")
+    return lines
+
+
 def write_status(
     output_dir: Path,
     society: Society,
@@ -610,13 +628,7 @@ async def run_experiment(
         print(f"\n{'=' * 50}")
         print("Goal Progress")
         print(f"{'=' * 50}")
-        print(f"Progress: {goal.progress():.0%}")
-        for defn in goal.definitions:
-            status = "[DONE]" if defn.formalized else "[    ]"
-            milestone = "MILESTONE: " if "MILESTONE" in defn.name else ""
-            print(
-                f"  {status} {milestone}{defn.tag}: {defn.name.split(':')[-1].strip()[:40]}"
-            )
+        print("\n".join(goal_progress_lines(goal)))
         print(f"{'=' * 50}")
 
     # Print token summary
