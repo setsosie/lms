@@ -19,7 +19,7 @@ from lms.arms import statement_outcomes
 from lms.config import ProviderConfig
 from lms.dependency import DependencyGraph, TaskStatus
 from lms.goals import Goal, StacksDefinition
-from lms.run import write_status
+from lms.run import goal_progress_lines, write_status
 from lms.society import Society
 from tests.test_society import MockProvider, StubLeanVerifier
 
@@ -177,3 +177,17 @@ def test_a_tag_map_that_is_not_an_object_is_refused(
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match=field):
         Goal.load(path)
+
+
+def test_the_end_of_run_listing_marks_mathlib_tags() -> None:
+    goal = _goal(mathlib_tags={"A": "Foo.bar"})
+    goal.mark_mathlib()
+    goal.mark_formalized("B", "b-1")
+    lines = goal_progress_lines(goal)
+    assert lines[0] == "Progress: 33%"
+    assert lines[1:] == [
+        "  [MATHLIB] A: A",
+        "  [DONE] B: B",
+        "  [    ] C: C",
+        "  [    ] D: D",
+    ]
