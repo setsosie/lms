@@ -1,6 +1,6 @@
 # Sprint 7: Raise how many results the harness accepts
 
-**Dates**: 2026-12-12 → 2026-12-19 (one week, ending before the holidays; Sprint 8 starts 2027-01-04)
+**Dates**: 2026-12-12 → 2026-12-19 (one week, before the holidays; Sprint 8 starts 2027-01-04)
 **Quarter**: Q4 2026 · folder `26Q4-01`
 **Program**: `docs/planning/calibration-program.md`, before Phase C
 **Sprint Goal**: Get the number of **accepted results** back to batch q5's
