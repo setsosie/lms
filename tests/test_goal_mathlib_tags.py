@@ -19,7 +19,7 @@ from lms.arms import statement_outcomes
 from lms.config import ProviderConfig
 from lms.dependency import DependencyGraph, TaskStatus
 from lms.goals import Goal, StacksDefinition
-from lms.run import write_status
+from lms.run import goal_progress_lines, write_status
 from lms.society import Society
 from tests.test_society import MockProvider, StubLeanVerifier
 
@@ -157,3 +157,56 @@ def test_track_b_gives_02xk_and_02xm_and_withholds_0040() -> None:
     assert not offered & {"02XK", "02XM", "0040", "02XQ", "0041"}
     assert "02XL" in offered, "02XK's dependent opens once Mathlib gives 02XK"
     assert "02XR" in offered, "02XM's dependent opens once Mathlib gives 02XM"
+
+
+@pytest.mark.parametrize("field", ["mathlib_tags", "withheld_tags"])
+def test_a_seeded_tag_cannot_also_be_given_or_withheld(field: str) -> None:
+    with pytest.raises(ValueError, match=r"\['A'\]"):
+        _goal(seeded_tags=["A"], **{field: {"A": "Foo.bar"}})
+
+
+@pytest.mark.parametrize("bad", [None, ["A"], "A"])
+@pytest.mark.parametrize("field", ["mathlib_tags", "withheld_tags"])
+def test_a_tag_map_that_is_not_an_object_is_refused(
+    tmp_path: Path, field: str, bad: object
+) -> None:
+    path = tmp_path / "goal.json"
+    _goal().save(path)
+    data = json.loads(path.read_text())
+    data[field] = bad
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=field):
+        Goal.load(path)
+
+
+@pytest.mark.parametrize("bad", [None, "A", {"A": "Foo.bar"}])
+def test_a_seeded_list_that_is_not_a_list_is_refused(
+    tmp_path: Path, bad: object
+) -> None:
+    path = tmp_path / "goal.json"
+    _goal().save(path)
+    data = json.loads(path.read_text())
+    data["seeded_tags"] = bad
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="seeded_tags"):
+        Goal.load(path)
+
+
+def test_the_end_of_run_listing_marks_mathlib_tags() -> None:
+    goal = _goal(mathlib_tags={"A": "Foo.bar"})
+    goal.mark_mathlib()
+    goal.mark_formalized("B", "b-1")
+    lines = goal_progress_lines(goal)
+    assert lines[0] == "Progress: 33%"
+    assert lines[1:] == [
+        "  [MATHLIB] A: A",
+        "  [DONE]    B: B",
+        "  [    ]    C: C",
+        "  [    ]    D: D",
+    ]
+
+
+def test_the_listing_of_a_goal_without_mathlib_tags_keeps_its_columns() -> None:
+    goal = _goal()
+    goal.mark_formalized("B", "b-1")
+    assert goal_progress_lines(goal)[1:3] == ["  [    ] A: A", "  [DONE] B: B"]

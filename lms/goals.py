@@ -160,12 +160,25 @@ class Goal:
     withheld_tags: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Refuse a given or withheld tag the goal lacks, or one named as both.
+        """Refuse a tag list or map that isn't one, a given or withheld tag the
+        goal lacks, and a tag named twice among seeded, given and withheld.
 
-        Either would make the run quietly different from the file: a tag
-        that is not there is never marked or withheld, and a tag that is both
-        would start done and be withheld at once.
+        Each would make the run quietly different from the file: a tag that
+        is not there is never marked or withheld; a withheld tag that is also
+        seeded or given starts done, opening the dependents it should block;
+        and a seeded tag that is also given is dropped from `progress()`.
         """
+        if not isinstance(self.seeded_tags, list):
+            raise ValueError(
+                f"goal {self.name!r}: seeded_tags must be a list of tags, "
+                f"not {type(self.seeded_tags).__name__}"
+            )
+        for field_name in ("mathlib_tags", "withheld_tags"):
+            if not isinstance(getattr(self, field_name), dict):
+                raise ValueError(
+                    f"goal {self.name!r}: {field_name} must map tags to text, "
+                    f"not {type(getattr(self, field_name)).__name__}"
+                )
         tags = {d.tag for d in self.definitions}
         unknown = sorted((self.mathlib_tags.keys() | self.withheld_tags.keys()) - tags)
         if unknown:
@@ -174,6 +187,14 @@ class Goal:
         if both:
             raise ValueError(
                 f"goal {self.name!r} names tags as both given by Mathlib and withheld: {both}"
+            )
+        seeded = sorted(
+            set(self.seeded_tags)
+            & (self.mathlib_tags.keys() | self.withheld_tags.keys())
+        )
+        if seeded:
+            raise ValueError(
+                f"goal {self.name!r} names seeded tags as also given or withheld: {seeded}"
             )
 
     def mark_seeded(self) -> list[str]:

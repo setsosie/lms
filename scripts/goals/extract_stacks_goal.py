@@ -336,9 +336,12 @@ DESCRIPTION_TRACK_B = (
 )
 
 # A statement Mathlib already has starts done, so its dependents open and no
-# group spends attempts re-proving it. 02XK is the only `@[stacks]` attribute
-# in Mathlib's FiberedCategory folder at the pin. 02XM has none, but Mathlib
-# proves its `IsFibered` (SGA 1's definition) equivalent to Stacks' both ways:
+# group spends attempts re-proving it. 02XK is the only tag in a `@[stacks]`
+# attribute in Mathlib's FiberedCategory folder at the pin, on
+# `IsStronglyCartesian` and on its dual `IsStronglyCocartesian` (the folder's
+# prose also links Stacks' section 02XJ). 02XM has no `@[stacks]` attribute,
+# but Mathlib proves its `IsFibered` (SGA 1's definition) equivalent to
+# Stacks' both ways:
 # `IsFibered.isStronglyCartesian_of_isCartesian` and
 # `IsFibered.of_exists_isStronglyCartesian`.
 MATHLIB_TAGS_TRACK_B = {

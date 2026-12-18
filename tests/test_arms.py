@@ -339,3 +339,12 @@ def test_an_inconclusive_gate_still_clears(tmp_path):
     run = write_run(tmp_path / "r", [inconclusive])
     assert statement_outcomes(run) == {"tag:0013": True}
     assert arm_report("S1", [run]).artifact_denominator == 1
+
+
+def test_pairing_leaves_out_tags_a_run_was_given_or_withheld(tmp_path):
+    a_dir = write_run(tmp_path / "a", [], tags=["t1", "t2", "t3"])
+    goal = json.loads((a_dir / "goal.json").read_text())
+    goal.update(mathlib_tags={"t1": "Foo.bar"}, withheld_tags={"t3": "never verifies"})
+    (a_dir / "goal.json").write_text(json.dumps(goal))
+    b = arm_report("B", [write_run(tmp_path / "b", [], tags=["t1", "t2", "t3"])])
+    assert shared_statements(arm_report("A", [a_dir]), b) == ["tag:t2"]

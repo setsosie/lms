@@ -87,12 +87,27 @@ def statement_outcomes(run_dir: Path) -> dict[str, bool]:
 
 
 def _recorded_goal(run_dir: Path) -> tuple[str | None, list[str]]:
-    """The goal name and slice statement keys a run recorded, if any."""
+    """The goal name and slice statement keys a run recorded, if any.
+
+    The slice leaves out the tags the run's goal gives by Mathlib or
+    withholds: the run was never offered them, so a pairing that kept them
+    would count another run's work on them against this one. A goal saved
+    without those fields keeps its whole slice. An arm's slice is the union
+    of its runs', so a tag one run was given stays in it when another run in
+    the arm was offered that tag.
+    """
     path = Path(run_dir) / "goal.json"
     if not path.exists():
         return None, []
     goal = json.loads(path.read_text())
-    keys = [_tag_key(d.get("tag")) for d in goal.get("definitions", [])]
+    never_offered = set(goal.get("mathlib_tags") or {}) | set(
+        goal.get("withheld_tags") or {}
+    )
+    keys = [
+        _tag_key(d.get("tag"))
+        for d in goal.get("definitions", [])
+        if d.get("tag") not in never_offered
+    ]
     return goal.get("name"), [k for k in keys if k is not None]
 
 
