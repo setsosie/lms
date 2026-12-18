@@ -6,9 +6,9 @@
 |-------|-------|
 | **Story Points** | 2 |
 | **Priority** | HIGH |
-| **Status** | 🔲 PENDING |
+| **Status** | 🔄 IN PROGRESS |
 | **Branch** | `26Q4-HARN-35-repair-sees-whole-error` |
-| **Dependencies** | `26Q4-HARN-34` (#144): stacked on it, so the round runs with the preamble fix |
+| **Dependencies** | `26Q4-HARN-34` (#144), merged 2026-12-17; the branch is rebased onto main |
 | **Gate** | full |
 | **PR Size Target** | <500 lines (max 1000) |
 | **Parts** | single PR |
@@ -93,6 +93,7 @@ See `scripts/verify/26Q4-01/verify_26Q4-HARN-35.sh`.
 **Where**: the 4× H100 box, through round `lms-26Q4-r04` (`~/rounds/lms/26Q4/r04/`). Claude builds it; the user runs it.
 **Run**: the round's `RUN_THIS.txt`: six track B carried runs (arm c, seeds 5001–5006, MTP) at the PR's head, then its `read.py` on the laptop beside `lms-26Q4-r02`'s arm c after the pull.
 **Expect**: among artifacts whose first draft failed, the share verified on a repair is no lower than r02's (ERRORS HELP or NO DIFFERENCE SHOWN, not ERRORS HURT), and no repair prompt carries the temp path.
+**Read** (2026-12-13): NO DIFFERENCE SHOWN, rescue 3 of 168 against r02's 2 of 166, and no temp path. r04 ran the PR before three later changes to the cut: it keeps a trailing hint line, cuts mid-line when a line boundary would keep less than half, and counts what it leaves out exactly. So the version that merges has not run on the box. On 2026-12-17 the user chose to merge it on r04's read, with the first track B round on main in Sprint 8 as the check of the merged version.
 
 ---
 
