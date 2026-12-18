@@ -18,8 +18,9 @@ def _graph(fname: str) -> DependencyGraph:
 
 def test_kernel_goals_are_dags():
     track_b = _graph("stacks_kernel_track_b.json")
-    # 18 roots, less 0040, which the goal withholds. At run start Mathlib
-    # gives 02XK, which takes it out and opens 02XL: still 17.
+    # 18 roots, less 0040, which the goal withholds. This graph is built
+    # without marking Mathlib's tags; at run start 02XK and 02XM leave and
+    # 02XL and 02XR open, so a run is offered 17 too.
     assert len(track_b.available_tasks()) == 17
     assert track_b.get_node("02XO").requires == ["02XK", "02XL"]
     assert track_b.get_node("02XN").requires == []
