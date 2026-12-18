@@ -157,3 +157,23 @@ def test_track_b_gives_02xk_and_02xm_and_withholds_0040() -> None:
     assert not offered & {"02XK", "02XM", "0040", "02XQ", "0041"}
     assert "02XL" in offered, "02XK's dependent opens once Mathlib gives 02XK"
     assert "02XR" in offered, "02XM's dependent opens once Mathlib gives 02XM"
+
+
+@pytest.mark.parametrize("field", ["mathlib_tags", "withheld_tags"])
+def test_a_seeded_tag_cannot_also_be_given_or_withheld(field: str) -> None:
+    with pytest.raises(ValueError, match=r"\['A'\]"):
+        _goal(seeded_tags=["A"], **{field: {"A": "Foo.bar"}})
+
+
+@pytest.mark.parametrize("bad", [None, ["A"], "A"])
+@pytest.mark.parametrize("field", ["mathlib_tags", "withheld_tags"])
+def test_a_tag_map_that_is_not_an_object_is_refused(
+    tmp_path: Path, field: str, bad: object
+) -> None:
+    path = tmp_path / "goal.json"
+    _goal().save(path)
+    data = json.loads(path.read_text())
+    data[field] = bad
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=field):
+        Goal.load(path)
