@@ -167,6 +167,7 @@ ones R1's failure table still supports. None is pointed.
 | `-32`'s Outcome Demo: agreement with D4 grades on 31 saved artifacts | — | No card; nothing reads saved artifacts yet |
 | #127: three merge cases a section can't fix | — | Deferred 2026-12-08; re-count on the first batch with `-33` |
 | `mutual … end` in an artifact fails the merged build | — | Candidate card |
+| 26Q4-HARN-38: Progress leaves out withheld tags, and the repair-error tests pin the second error | 1 | Sprint 8 (the user, 2026-12-17). Needs #146 merged first; its Outcome Demo is the first track B round on main |
 
 Task cards follow the shared task-card template (`templates/task-card.md` in
 the planning tooling). Cards for this sprint live under
@@ -184,6 +185,7 @@ the planning tooling). Cards for this sprint live under
   those spent on Mathlib's statements; and the stale-Lean census may stay cited at its round-folder
   path for now. `-35` (#146): fix the cut note's count and wording, re-gate, then merge on r04's
   read, with the first track B round on main in Sprint 8 as the check of the merged version.
+  `26Q4-HARN-38` (1 pt, Sprint 8) makes the code count 37 and tightens #146's past-500 tests.
 - **2026-12-17** — `-34` merged (#144, `fa5fed0`) after `lms-26Q4-r06` read PREAMBLE FIXED,
   GAP REMAINS (#148). Three cards added: `-35` (#146, draft; `lms-26Q4-r04` read NO
   DIFFERENCE SHOWN), `-36` (#150; full gate GO; the user chose to leave Mathlib's statements

@@ -242,6 +242,10 @@ could not fit, then runs the calibration itself. Detail in
 - **Budget**: 2M tokens per local config (4M, hard-capped); the control arm is
   capped at $300 with tokens recorded. A config that exhausts its budget at
   zero verified statements is a result — record and stop.
+- **`26Q4-HARN-38`** (1) — carded 2026-12-17: a run's progress leaves out withheld
+  tags, so `status.json` counts track B's 37 statements as the write-ups do, and
+  #146's past-500 tests pin the second error. Its Outcome Demo is the first track B
+  round on main, which also checks #146's merged repair-error text.
 - **`26Q3-HARN-25`** (5) — proof sketches: a group's conditional proof becomes
   open leaves with exact statements in the task graph instead of a failed
   artifact. **Candidate, not committed**: Phase C's harness is frozen at
