@@ -443,8 +443,29 @@ class Society:
                     # Say it out loud: these count toward `progress()` and were
                     # not earned by the collective.
                     print(f"  Tags given by the seed (not earned): {', '.join(seeded)}")
+        if self.goal is not None:
+            self._mark_given_and_withheld(self.goal)
         self._seed_foundation = self.foundation.snapshot()
         return await self._write_and_build_foundation()
+
+    def _mark_given_and_withheld(self, goal: Goal) -> None:
+        """Mark the goal's Mathlib tags done and name the tags it withholds.
+
+        Both happen before generation 1 plans anything. A Mathlib tag is left
+        out of `progress()`, since the run can't earn it. The graph, if already
+        built, is told too, so the tag's dependents open.
+        """
+        given = goal.mark_mathlib()
+        if given:
+            print(f"  Tags given by Mathlib (not earned): {', '.join(given)}")
+            if self.dependency_graph is not None:
+                for tag in given:
+                    self.dependency_graph.update_status(tag, TaskStatus.DONE, "mathlib")
+        if goal.withheld_tags:
+            withheld = ", ".join(
+                f"{t} ({why})" for t, why in goal.withheld_tags.items()
+            )
+            print(f"  Tags withheld, never offered: {withheld}")
 
     async def _reset_foundation_to_seed(self, generation: int) -> None:
         """Put the foundation back to the state `reset_foundation` seeded.

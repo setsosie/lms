@@ -223,6 +223,8 @@ def build_goal(
     source: str,
     picks: list[tuple[list[tuple[str, bool]], dict[str, dict]]],
     preamble: str,
+    mathlib_tags: dict[str, str] | None = None,
+    withheld_tags: dict[str, str] | None = None,
 ) -> dict:
     definitions = []
     position = {tag: i for i, (tag, _) in enumerate(t for tr, _ in picks for t in tr)}
@@ -248,7 +250,7 @@ def build_goal(
                     "requires": [r for r in cited if position[r] < position[tag]],
                 }
             )
-    return {
+    goal = {
         "name": name,
         "description": description,
         "source": source,
@@ -261,6 +263,11 @@ def build_goal(
         # importing both got `failed to synthesize CategoryTheory.Category`.
         "seed": "",
     }
+    if mathlib_tags:
+        goal["mathlib_tags"] = mathlib_tags
+    if withheld_tags:
+        goal["withheld_tags"] = withheld_tags
+    return goal
 
 
 # Agents copy a goal's preamble to the top of their code, and copy every path
@@ -328,6 +335,26 @@ DESCRIPTION_TRACK_B = (
     "classifier, not assumed."
 )
 
+# A statement Mathlib already has starts done, so its dependents open and no
+# group spends attempts re-proving it. 02XK is the only `@[stacks]` attribute
+# in Mathlib's FiberedCategory folder at the pin. 02XM has none, but Mathlib
+# proves its `IsFibered` (SGA 1's definition) equivalent to Stacks' both ways:
+# `IsFibered.isStronglyCartesian_of_isCartesian` and
+# `IsFibered.of_exists_isStronglyCartesian`.
+MATHLIB_TAGS_TRACK_B = {
+    "02XK": "CategoryTheory.Functor.IsStronglyCartesian",
+    "02XM": "CategoryTheory.Functor.IsFibered",
+}
+
+# Statements never offered to a group. Ranked by what they unlock, they took
+# most attempts and verified none.
+WITHHELD_TAGS_TRACK_B = {
+    "0040": (
+        "0 verified in 147 attempts at seeds 5001-5006 (batch q5 and rounds "
+        "lms-26Q4-r02 and -r06), 0 in 452 across batch q5"
+    ),
+}
+
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
@@ -341,6 +368,8 @@ def main() -> None:
         source="The Stacks Project, Chapter 4 §32-41 and Chapter 8 §3 (https://stacks.math.columbia.edu)",
         picks=[(TRACK_B_CATEGORIES, cats), (TRACK_B_STACKS, stx)],
         preamble=PREAMBLE_TRACK_B,
+        mathlib_tags=MATHLIB_TAGS_TRACK_B,
+        withheld_tags=WITHHELD_TAGS_TRACK_B,
     )
     (OUT / "stacks_kernel_track_b.json").write_text(
         json.dumps(track_b, indent=2) + "\n"

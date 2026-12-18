@@ -97,8 +97,8 @@ def write_status(
         status["goal"] = {
             "name": goal.name,
             "progress": f"{goal.progress():.0%}",
-            "formalized": sum(1 for d in goal.definitions if d.formalized),
-            "total": len(goal.definitions),
+            "formalized": sum(1 for d in goal.counted_definitions() if d.formalized),
+            "total": len(goal.counted_definitions()),
         }
 
     output_dir.mkdir(parents=True, exist_ok=True)
