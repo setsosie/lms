@@ -69,7 +69,7 @@ read the goal's prompt context, which still lists it. Track B gives 02XK
 equivalent both ways at the pin) and withholds 0040, which verified 0 times in
 147 attempts at seeds 5001-5006. A tag in either map that the goal lacks, in
 both maps, or also in `seeded_tags` is refused when the goal is built, as is a
-map that isn't a JSON object.
+map that isn't a JSON object or a `seeded_tags` that isn't a list.
 
 `seed` picks the generation-0 foundation (`lms/seed/<name>.lean`). A file with
 no `seed` key gets the shipped default, a from-scratch `Category` class. Both

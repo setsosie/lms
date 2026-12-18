@@ -92,7 +92,9 @@ def _recorded_goal(run_dir: Path) -> tuple[str | None, list[str]]:
     The slice leaves out the tags the run's goal gives by Mathlib or
     withholds: the run was never offered them, so a pairing that kept them
     would count another run's work on them against this one. A goal saved
-    without those fields keeps its whole slice.
+    without those fields keeps its whole slice. An arm's slice is the union
+    of its runs', so a tag one run was given stays in it when another run in
+    the arm was offered that tag.
     """
     path = Path(run_dir) / "goal.json"
     if not path.exists():
