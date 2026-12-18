@@ -160,14 +160,19 @@ class Goal:
     withheld_tags: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Refuse a tag map that isn't one, a given or withheld tag the goal
-        lacks, and a tag named twice among seeded, given and withheld.
+        """Refuse a tag list or map that isn't one, a given or withheld tag the
+        goal lacks, and a tag named twice among seeded, given and withheld.
 
         Each would make the run quietly different from the file: a tag that
         is not there is never marked or withheld; a withheld tag that is also
         seeded or given starts done, opening the dependents it should block;
         and a seeded tag that is also given is dropped from `progress()`.
         """
+        if not isinstance(self.seeded_tags, list):
+            raise ValueError(
+                f"goal {self.name!r}: seeded_tags must be a list of tags, "
+                f"not {type(self.seeded_tags).__name__}"
+            )
         for field_name in ("mathlib_tags", "withheld_tags"):
             if not isinstance(getattr(self, field_name), dict):
                 raise ValueError(
