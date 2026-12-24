@@ -14,6 +14,7 @@ from lms.accounting import AttemptRecord, CostLedger, statement_key
 from lms.artifacts import Artifact, ArtifactType, ArtifactLibrary, PendingReview
 from lms.coverage import parse_coverage_reply
 from lms.foundation import FoundationFile
+from lms.lean.errors import format_lean_error
 from lms.lean.interface import VerificationResult, VerificationStatus
 from lms.prompts import get_prompt
 from lms.providers.base import BaseLLMProvider, Message, TokenUsage
@@ -730,7 +731,7 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                     Message(
                         role="user",
                         content=f"✗ Attempt {attempt_num}/{max_attempts}: Verification FAILED.\n\n"
-                        f"Error:\n```\n{error[:500] if error else 'Unknown error'}\n```\n\n"
+                        f"Error:\n```\n{format_lean_error(error) if error else 'Unknown error'}\n```\n\n"
                         f"Analyze the error and try again. You have {max_attempts - attempt_num} attempts left.",
                     )
                 )
@@ -749,7 +750,7 @@ Include error messages and how you fixed them. Be detailed - this helps future a
                     Message(
                         role="user",
                         content=f"✗ Attempt {attempt_num}/{max_attempts}: Verification FAILED.\n\n"
-                        f"Error:\n```\n{error[:500] if error else 'Unknown error'}\n```\n\n"
+                        f"Error:\n```\n{format_lean_error(error) if error else 'Unknown error'}\n```\n\n"
                         f"No more attempts. Please provide a <writeup> with <title> - "
                         f"what you learned and advice for the next generation.",
                     )
