@@ -73,7 +73,7 @@ there is currently no oracle anywhere in the loop.
 
 **3.2 Local-first has no local box.** This machine is an RTX 3070 Laptop (8 GB
 VRAM), 7 GB RAM, WSL2, 43 GB free disk. `specs/model_quickref.md` assumes 4×H100
-NVL / 376 GB — the org cluster, per `~/code/temp/COMPUTE_ALLOCATION_Q3Q4_2026.md`.
+NVL / 376 GB — the org cluster, per `~/code/temp/planning/COMPUTE_ALLOCATION_Q3Q4_2026.md`.
 `26Q2-INFRA-01` (add `base_url` to `ProviderConfig`) is correctly sized at 3
 points, but it unblocks nothing until a serving box is actually stood up.
 
@@ -86,7 +86,7 @@ claim is currently unmeasurable, not unsupported-but-plausible.
 **3.4 Sprint 1 lapsed.** Dated Jun 16–27, still marked 🔄 ACTIVE, 0 of 24 points
 delivered. Last code commit was 2025-12-18; last activity of any kind 2026-06-18.
 
-**3.5 No allocated time.** `~/code/temp/FOCUS_PLAN_MAR2026_JAN2027.md` lists
+**3.5 No allocated time.** `~/code/temp/planning/FOCUS_PLAN_MAR2026_JAN2027.md` lists
 "Math formalization plans" under *What's NOT on This Plan — explicitly paused,
 resume Q1 2027*, behind FLAIME, PhoNet, and AudEff, for a solo researcher.
 Whatever plan we write competes with that.
